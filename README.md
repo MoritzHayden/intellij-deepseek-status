@@ -94,7 +94,7 @@ Requires **JDK 21** (the project is configured for the IntelliJ Platform 2026.3 
 
 ```bash
 ./gradlew buildPlugin
-# Archive: build/distributions/intellij-deepseek-status-0.3.0.zip
+# Archive: build/distributions/intellij-deepseek-status-0.3.1.zip
 ```
 
 Run a sandbox IDE with the plugin installed:
@@ -170,7 +170,7 @@ src/test/kotlin/...                 JUnit 5 test suite
 
 - `.github/workflows/build.yml` runs tests and builds/uploads the plugin zip on pushes and pull requests to `main`.
 - `.github/workflows/release.yml` runs on `v*` tags, creates a GitHub Release with the plugin zip attached, and publishes updates to the existing [JetBrains Marketplace listing](https://plugins.jetbrains.com/plugin/37723-deepseek-status) when the `PUBLISH_TOKEN` secret is configured.
-- The current released tag is `v0.3.0`. The next release must use a version greater than `0.3.0` (for example `0.3.1` or `0.4.0`), and `pluginVersion` in `gradle.properties` must match the tag.
+- The current released tag is `v0.3.0`. `pluginVersion` in `gradle.properties` is set to `0.3.1` for the next release; the tag must match it and be greater than `0.3.0` (for example `0.3.1` or `0.4.0`).
 
 To publish a release:
 

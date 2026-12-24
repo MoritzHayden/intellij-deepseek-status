@@ -15,6 +15,10 @@
     ]]></description>
 
     <change-notes><![CDATA[
+        <p><b>0.3.1</b></p>
+        <ul>
+            <li>Replaced deprecated IntelliJ Platform APIs used by the status bar widget for compatibility with future IDE releases.</li>
+        </ul>
         <p><b>0.1.0</b></p>
         <ul>
             <li>Initial release: UTC peak/off-peak pricing indicator, live DeepSeek balance widget, popup rate table, and settings page.</li>

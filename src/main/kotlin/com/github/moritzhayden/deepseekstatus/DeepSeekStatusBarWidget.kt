@@ -191,7 +191,7 @@ class DeepSeekStatusBarWidget(
             try {
                 StatusPaint.configure(g2)
                 if (hovered) {
-                    g2.color = JBUI.CurrentTheme.StatusBar.hoverBackground()
+                    g2.color = JBUI.CurrentTheme.ActionButton.hoverBackground()
                     g2.fill(
                         StatusPaint.roundedShape(
                             0f,
