@@ -1,13 +1,34 @@
-# DeepSeek Status
+<h1 align="center">IntelliJ DeepSeek Status</h1>
 
-[![Build](https://github.com/MoritzHayden/intellij-deepseek-status/actions/workflows/build.yml/badge.svg)](https://github.com/MoritzHayden/intellij-deepseek-status/actions/workflows/build.yml)
-[![Release](https://img.shields.io/github/v/release/MoritzHayden/intellij-deepseek-status)](https://github.com/MoritzHayden/intellij-deepseek-status/releases)
-[![JetBrains Marketplace Version](https://img.shields.io/jetbrains/plugin/v/37723-deepseek-status.svg)](https://plugins.jetbrains.com/plugin/37723-deepseek-status)
-[![JetBrains Marketplace Downloads](https://img.shields.io/jetbrains/plugin/d/37723-deepseek-status.svg)](https://plugins.jetbrains.com/plugin/37723-deepseek-status)
-[![JetBrains Marketplace Rating](https://img.shields.io/jetbrains/plugin/r/rating/37723-deepseek-status.svg)](https://plugins.jetbrains.com/plugin/37723-deepseek-status)
-[![License: MIT](https://img.shields.io/github/license/MoritzHayden/intellij-deepseek-status)](LICENSE)
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
-[![IntelliJ IDEA](https://img.shields.io/badge/IntelliJ%20IDEA-2026.3%2B-000000?logo=intellijidea&logoColor=white)](https://www.jetbrains.com/idea/)
+<p align="center">
+  <a href="https://github.com/MoritzHayden/intellij-deepseek-status/actions/workflows/build.yml">
+    <img src="https://github.com/MoritzHayden/intellij-deepseek-status/actions/workflows/build.yml/badge.svg" alt="Build">
+  </a>
+  <a href="https://github.com/MoritzHayden/intellij-deepseek-status/releases">
+    <img src="https://img.shields.io/github/v/release/MoritzHayden/intellij-deepseek-status" alt="Release">
+  </a>
+  <a href="https://plugins.jetbrains.com/plugin/37723-deepseek-status">
+    <img src="https://img.shields.io/badge/JetBrains%20Marketplace-DeepSeek%20Status-000000?logo=jetbrains&logoColor=white" alt="JetBrains Marketplace">
+  </a>
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/License-MIT-4caf50?logo=opensourceinitiative&logoColor=white" alt="License: MIT">
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://plugins.jetbrains.com/plugin/37723-deepseek-status">
+    <img src="https://img.shields.io/jetbrains/plugin/d/37723-deepseek-status.svg" alt="JetBrains Marketplace Downloads">
+  </a>
+  <a href="https://plugins.jetbrains.com/plugin/37723-deepseek-status">
+    <img src="https://img.shields.io/jetbrains/plugin/r/rating/37723-deepseek-status.svg" alt="JetBrains Marketplace Rating">
+  </a>
+  <a href="https://kotlinlang.org">
+    <img src="https://img.shields.io/badge/Kotlin-2.4.21-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin">
+  </a>
+  <a href="https://www.jetbrains.com/idea/">
+    <img src="https://img.shields.io/badge/IntelliJ%20IDEA-2026.3%2B-000000?logo=intellijidea&logoColor=white" alt="IntelliJ IDEA">
+  </a>
+</p>
 
 A lightweight JetBrains IDE status bar widget for **IntelliJ IDEA 2026.3+** and compatible JetBrains IDEs. It shows DeepSeek API Peak/Off-Peak pricing windows, active token rates, and your live account balance without leaving the IDE.
 
