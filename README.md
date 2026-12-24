@@ -79,7 +79,11 @@ Screenshots are not captured yet. Once available, save them to these paths and r
 
 ### From JetBrains Marketplace
 
+[![Get DeepSeek Status from JetBrains Marketplace](https://img.shields.io/badge/Get_from_Marketplace-37723--deepseek--status-000000?style=for-the-badge&logo=jetbrains&logoColor=white)](https://plugins.jetbrains.com/plugin/37723-deepseek-status)
+
 Install [DeepSeek Status](https://plugins.jetbrains.com/plugin/37723-deepseek-status) from the JetBrains Marketplace or search for **DeepSeek Status** in **Settings / Preferences → Plugins → Marketplace**.
+
+> GitHub does not execute the official Marketplace `<script>`/`<iframe>` widgets in README files. The embeddable plugin card and Install button are available for websites in [`docs/marketplace-embeds.html`](docs/marketplace-embeds.html); the badge above links to the same listing.
 
 ### From a release archive
 
