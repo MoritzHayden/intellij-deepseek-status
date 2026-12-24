@@ -20,6 +20,7 @@ class DeepSeekSettingsConfigurable : Configurable {
     private var intervalSpinner: JBIntSpinner? = null
     private var showBalanceCheck: JBCheckBox? = null
     private var showNextCheck: JBCheckBox? = null
+    private var showSecondsCheck: JBCheckBox? = null
     private var testButton: JButton? = null
     private var testStatusLabel: JLabel? = null
 
@@ -71,8 +72,12 @@ class DeepSeekSettingsConfigurable : Configurable {
                 showBalanceCheck = check.component
             }
             row {
-                val check = checkBox("Show countdown to next pricing window in status bar")
+                val check = checkBox("Show next period label in status bar")
                 showNextCheck = check.component
+            }
+            row {
+                val check = checkBox("Show seconds in status bar countdown (H:MM:SS instead of Hh Mm)")
+                showSecondsCheck = check.component
             }
             row {
                 testButton = button("Test Connection") {
@@ -96,6 +101,7 @@ class DeepSeekSettingsConfigurable : Configurable {
             intervalSpinner?.number = settings.pollingIntervalMinutes
             showBalanceCheck?.isSelected = settings.showBalance
             showNextCheck?.isSelected = settings.showNextTransition
+            showSecondsCheck?.isSelected = settings.showSeconds
             apiKeyField?.text = ""
             testStatusLabel?.text = ""
             testButton?.isEnabled = true
@@ -137,9 +143,11 @@ class DeepSeekSettingsConfigurable : Configurable {
         val interval = intervalSpinner?.number ?: settings.pollingIntervalMinutes
         val showBalance = showBalanceCheck?.isSelected ?: settings.showBalance
         val showNext = showNextCheck?.isSelected ?: settings.showNextTransition
+        val showSeconds = showSecondsCheck?.isSelected ?: settings.showSeconds
         if (interval != settings.pollingIntervalMinutes ||
             showBalance != settings.showBalance ||
-            showNext != settings.showNextTransition
+            showNext != settings.showNextTransition ||
+            showSeconds != settings.showSeconds
         ) {
             return true
         }
@@ -156,7 +164,8 @@ class DeepSeekSettingsConfigurable : Configurable {
         val newSettings = DeepSeekSettings(
             pollingIntervalMinutes = intervalSpinner?.number ?: DeepSeekSettings.DEFAULT_POLLING_INTERVAL_MINUTES,
             showBalance = showBalanceCheck?.isSelected ?: true,
-            showNextTransition = showNextCheck?.isSelected ?: false
+            showNextTransition = showNextCheck?.isSelected ?: false,
+            showSeconds = showSecondsCheck?.isSelected ?: true
         )
         settingsService.update(newSettings)
         statusService.onSettingsChanged()
@@ -219,6 +228,7 @@ class DeepSeekSettingsConfigurable : Configurable {
         intervalSpinner = null
         showBalanceCheck = null
         showNextCheck = null
+        showSecondsCheck = null
         testButton = null
         testStatusLabel = null
     }

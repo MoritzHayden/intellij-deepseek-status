@@ -4,15 +4,53 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 object StatusFormatting {
     private val timestampFormatter: DateTimeFormatter =
         DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'").withZone(ZoneOffset.UTC)
+    private val clockFormatter: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("h:mm a", Locale.US)
+    private val shortZoneFormatter: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("zzz", Locale.US)
 
     fun formatTimestamp(instant: Instant?): String =
         instant?.let { timestampFormatter.format(it) } ?: "never"
+
+    fun formatClock(instant: Instant, zone: ZoneId): String =
+        clockFormatter.format(instant.atZone(zone))
+
+    fun shortZoneName(instant: Instant, zone: ZoneId): String {
+        if (isUtc(zone)) return "UTC"
+        val name = shortZoneFormatter.format(instant.atZone(zone)).trim()
+        return name.ifBlank { formatGmtOffset(zone.rules.getOffset(instant)) }
+    }
+
+    fun zoneLabel(zone: ZoneId, instant: Instant = Instant.now()): String {
+        if (isUtc(zone)) return "UTC · GMT+0"
+        val offset = formatGmtOffset(zone.rules.getOffset(instant))
+        return "${zone.id} · $offset"
+    }
+
+    private fun isUtc(zone: ZoneId): Boolean =
+        zone == ZoneOffset.UTC || zone.id.equals("UTC", ignoreCase = true) || zone.id == "Z"
+
+    private fun formatGmtOffset(offset: ZoneOffset): String {
+        val totalSeconds = offset.totalSeconds
+        if (totalSeconds == 0) return "GMT+0"
+        val sign = if (totalSeconds < 0) "-" else "+"
+        val absolute = kotlin.math.abs(totalSeconds)
+        val hours = absolute / 3600
+        val minutes = (absolute % 3600) / 60
+        return if (minutes == 0) {
+            "GMT$sign$hours"
+        } else {
+            "GMT$sign$hours:${minutes.toString().padStart(2, '0')}"
+        }
+    }
 
     fun formatMoney(amount: BigDecimal, currency: String): String {
         val symbol = when (currency.uppercase()) {
@@ -34,6 +72,35 @@ object StatusFormatting {
         if (infos.isEmpty()) return null
         val primary = infos.firstOrNull { it.currency.equals("USD", ignoreCase = true) } ?: infos.first()
         return formatMoney(primary.totalBalance, primary.currency)
+    }
+
+    /**
+     * Compact tabular-friendly timer for the collapsed status bar widget:
+     * `H:MM:SS` when seconds are enabled, or `Hh Mm` otherwise.
+     */
+    fun formatTimer(target: Instant, now: Instant, showSeconds: Boolean): String {
+        val totalSeconds = Duration.between(now, target).seconds.coerceAtLeast(0L)
+        if (showSeconds) {
+            val hours = totalSeconds / 3600L
+            val minutes = (totalSeconds % 3600L) / 60L
+            val seconds = totalSeconds % 60L
+            return "$hours:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}"
+        }
+        val totalMinutes = totalSeconds / 60L
+        val hours = totalMinutes / 60L
+        val minutes = totalMinutes % 60L
+        return "${hours}h ${minutes}m"
+    }
+
+    fun formatDurationShort(duration: Duration): String {
+        val totalMinutes = duration.seconds.coerceAtLeast(0L) / 60L
+        val hours = totalMinutes / 60L
+        val minutes = totalMinutes % 60L
+        return when {
+            hours > 0 && minutes > 0 -> "${hours}h ${minutes}m"
+            hours > 0 -> "${hours}h"
+            else -> "${minutes}m"
+        }
     }
 
     fun formatCountdown(target: Instant, now: Instant, includeSeconds: Boolean = true): String {
@@ -66,6 +133,24 @@ object StatusFormatting {
         return if (discount != null) "${period.label} ($discount)" else period.label
     }
 
+    fun periodBannerLabel(period: RatePeriod): String = when (period) {
+        RatePeriod.OFF_PEAK -> "OFF-PEAK · HALF PRICE"
+        RatePeriod.PEAK -> "PEAK · STANDARD RATE"
+    }
+
+    fun periodUppercase(period: RatePeriod): String = when (period) {
+        RatePeriod.OFF_PEAK -> "OFF-PEAK"
+        RatePeriod.PEAK -> "PEAK"
+    }
+
+    fun periodTitle(period: RatePeriod): String = when (period) {
+        RatePeriod.OFF_PEAK -> "Off-peak"
+        RatePeriod.PEAK -> "Peak"
+    }
+
+    fun discountText(period: RatePeriod): String =
+        if (period == RatePeriod.OFF_PEAK) "-50%" else "Standard"
+
     fun reasonText(pricing: PricingSnapshot): String = when (pricing.reason) {
         RateReason.CHINESE_HOLIDAY ->
             "Chinese public holiday: ${pricing.holidayName ?: "Public Holiday"}"
@@ -84,39 +169,87 @@ object StatusFormatting {
         }
     }
 
-    fun statusBarText(snapshot: StatusSnapshot): String {
-        val pricing = snapshot.pricing
-        val parts = mutableListOf<String>()
-        parts += "DS: ${periodHeadline(pricing.period)}"
-
-        if (snapshot.settings.showBalance) {
-            when (val balance = snapshot.balance) {
-                BalanceState.NotConfigured -> Unit
-                is BalanceState.Loading -> primaryBalanceText(balance.previous)?.let { parts += "$it*" }
-                is BalanceState.Available -> primaryBalanceText(balance.infos)?.let { parts += it }
-                is BalanceState.Failed -> when {
-                    balance.error is BalanceError.InvalidApiKey -> parts += "Key invalid"
-                    balance.lastKnown.isNotEmpty() -> primaryBalanceText(balance.lastKnown)?.let { parts += "$it*" }
-                }
-            }
-        }
-
-        if (snapshot.settings.showNextTransition) {
-            val countdown = formatCountdown(pricing.nextTransition, snapshot.instant, includeSeconds = false)
-            parts += "${pricing.nextPeriod.label} in $countdown"
-        }
-        return parts.joinToString(" | ")
+    fun holidaySourceLabel(status: HolidayYearStatus): String = when (status.source) {
+        HolidaySource.OFFICIAL -> "Official State Council Cache"
+        HolidaySource.LUNAR_FALLBACK -> "Lunar Fallback"
     }
 
-    fun tooltipHtml(snapshot: StatusSnapshot): String {
+    fun widgetBalanceText(snapshot: StatusSnapshot): String? {
+        if (!snapshot.settings.showBalance) return null
+        return when (val balance = snapshot.balance) {
+            BalanceState.NotConfigured -> null
+            is BalanceState.Loading -> primaryBalanceText(balance.previous)?.let { "$it*" }
+            is BalanceState.Available -> primaryBalanceText(balance.infos)
+            is BalanceState.Failed -> when {
+                balance.error is BalanceError.InvalidApiKey -> "Key invalid"
+                balance.lastKnown.isNotEmpty() -> primaryBalanceText(balance.lastKnown)?.let { "$it*" }
+                else -> null
+            }
+        }
+    }
+
+    fun balancePillText(snapshot: StatusSnapshot): String? {
+        if (!snapshot.apiKeyConfigured) return null
+        return when (val balance = snapshot.balance) {
+            BalanceState.NotConfigured -> null
+            is BalanceState.Loading -> primaryBalanceText(balance.previous)?.let { "$it…" } ?: "Loading…"
+            is BalanceState.Available -> primaryBalanceText(balance.infos) ?: "—"
+            is BalanceState.Failed -> when {
+                balance.error is BalanceError.InvalidApiKey -> "Invalid key"
+                balance.lastKnown.isNotEmpty() -> primaryBalanceText(balance.lastKnown)?.let { "$it*" } ?: "—"
+                else -> "—"
+            }
+        }
+    }
+
+    fun balanceSyncTimestamp(snapshot: StatusSnapshot): Instant? = when (val balance = snapshot.balance) {
+        is BalanceState.Available -> balance.fetchedAt
+        is BalanceState.Loading -> balance.previousFetchedAt
+        is BalanceState.Failed -> balance.lastKnownFetchedAt
+        BalanceState.NotConfigured -> null
+    }
+
+    fun statusBarText(
+        snapshot: StatusSnapshot,
+        zone: ZoneId = ZoneId.systemDefault(),
+        now: Instant = snapshot.instant
+    ): String {
+        val pricing = snapshot.pricing
+        val parts = mutableListOf(
+            formatTimer(pricing.nextTransition, now, snapshot.settings.showSeconds)
+        )
+        widgetBalanceText(snapshot)?.let { parts += it }
+        if (snapshot.settings.showNextTransition) {
+            parts += "→ ${pricing.nextPeriod.label}"
+        }
+        return parts.joinToString(" · ")
+    }
+
+    fun tooltipHtml(
+        snapshot: StatusSnapshot,
+        zone: ZoneId = ZoneId.systemDefault(),
+        now: Instant = snapshot.instant
+    ): String {
         val pricing = snapshot.pricing
         val html = StringBuilder("<html>")
         html.append("<b>DeepSeek Status</b><br>")
         html.append("<b>${escapeHtml(periodHeadline(pricing.period))}</b> — ${escapeHtml(reasonText(pricing))}<br>")
-        val countdown = formatCountdown(pricing.nextTransition, snapshot.instant)
-        html.append("Next ${pricing.nextPeriod.label} in ${escapeHtml(countdown)} ")
-        html.append("(${escapeHtml(formatTimestamp(pricing.nextTransition))})<br>")
-        html.append("Holiday source: ${escapeHtml(holidayStatusText(snapshot.holidayStatus))}<br>")
+        html.append("Discount: ${escapeHtml(discountText(pricing.period))}<br>")
+
+        val rates = pricing.models.joinToString("<br>") { model ->
+            val r = model.ratesFor(pricing.period)
+            "${escapeHtml(model.id)}: ${escapeHtml(formatUsdRate(r.inputCacheMiss))} in / " +
+                "${escapeHtml(formatUsdRate(r.inputCacheHit))} cached / " +
+                "${escapeHtml(formatUsdRate(r.output))} out (USD per 1M)"
+        }
+        html.append(rates).append("<br>")
+
+        val countdown = formatCountdown(pricing.nextTransition, now, includeSeconds = false)
+        val transitionTime = formatClock(pricing.nextTransition, zone)
+        val zoneName = shortZoneName(pricing.nextTransition, zone)
+        html.append("Next <b>${escapeHtml(pricing.nextPeriod.label)}</b> in ${escapeHtml(countdown)} ")
+        html.append("at ${escapeHtml(transitionTime)} ${escapeHtml(zoneName)}<br>")
+        html.append("Holiday source: ${escapeHtml(holidaySourceLabel(snapshot.holidayStatus))}<br>")
 
         when (val balance = snapshot.balance) {
             BalanceState.NotConfigured -> html.append("Balance: not configured (add an API key in Settings &gt; Tools &gt; DeepSeek Status)")

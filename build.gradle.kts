@@ -38,6 +38,8 @@ kotlin {
 }
 
 intellijPlatform {
+    buildSearchableOptions = false
+
     pluginConfiguration {
         name = providers.gradleProperty("pluginName")
         version = providers.gradleProperty("pluginVersion")
@@ -70,11 +72,9 @@ intellijPlatform {
 }
 
 tasks {
-    configureEach {
-        if (name == "buildSearchableOptions") {
-            enabled = false
-        }
-    }
+    buildSearchableOptions { enabled = false }
+    prepareJarSearchableOptions { enabled = false }
+    jarSearchableOptions { enabled = false }
     test {
         useJUnitPlatform {
             includeEngines("junit-jupiter")

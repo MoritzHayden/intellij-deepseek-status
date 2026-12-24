@@ -75,6 +75,13 @@ object DeepSeekPricingCatalog {
     val models: List<ModelPricing> = listOf(flash, pro)
 }
 
+data class PriceWindowRow(
+    val period: RatePeriod,
+    val start: Instant,
+    val end: Instant,
+    val active: Boolean
+)
+
 data class PricingSnapshot(
     val instant: Instant,
     val period: RatePeriod,
@@ -175,7 +182,8 @@ sealed interface BalanceState {
 data class DeepSeekSettings(
     val pollingIntervalMinutes: Int = DEFAULT_POLLING_INTERVAL_MINUTES,
     val showBalance: Boolean = true,
-    val showNextTransition: Boolean = false
+    val showNextTransition: Boolean = false,
+    val showSeconds: Boolean = true
 ) {
     companion object {
         const val DEFAULT_POLLING_INTERVAL_MINUTES = 15

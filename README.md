@@ -19,18 +19,19 @@ A lightweight JetBrains IDE status bar widget for **IntelliJ IDEA 2026.3+** and 
 - **Active token rates** for `deepseek-flash` (`DeepSeek-V4.1-Flash-1214`) and `deepseek-v4-pro` (`DeepSeek-V4-Pro-0813`), including cache hit, cache miss, and output rates per 1M tokens.
 - **Live account balance** from `GET https://api.deepseek.com/user/balance` using an optional API key stored in the IDE password safe.
 - **Official Chinese holidays** from [holiday-cn](https://github.com/NateScarlet/holiday-cn), cached locally for 24 hours with automatic next-year prefetch in November/December and a deterministic offline lunar-calendar fallback.
-- **Status bar popup** with current window, reason, holiday source, countdown to the next transition, full rate table, balance breakdown, and **Refresh Now**.
+- **Custom status bar widget** with a live countdown timer, colored status dot (green `#3FB950` Off-Peak / red `#F85149` Peak), balance readout, hover highlight, and rich tooltip.
+- **Dashboard popup** with a hero status card, 24-hour price timeline with a Local/UTC segmented toggle, side-by-side active vs. next rate comparison, holiday/sync metadata footer, quick refresh icon, and direct Settings shortcut.
 - **Background-only I/O** via coroutines and `java.net.http.HttpClient`; polling happens once per IDE process, shared across all open projects.
 
 ### Status bar examples
 
 ```text
-DS: Off-Peak (-50%) | $12.40
-DS: Peak | $12.40
-DS: Off-Peak (-50%) | $12.40 | Peak in 2h 14m
+● 5:19:17 · $12.40   # green dot during Off-Peak (-50%)
+● 5:19:17 · $12.40   # red dot during Peak (standard rate)
+● 5h 19m · $12.40    # seconds disabled in Settings
 ```
 
-The status bar text is compact; hover for tooltip details or click to open the popup.
+The dot sits immediately left of the countdown (`H:MM:SS` by default, `Hh Mm` when seconds are disabled), followed by the primary balance when an API key is configured. Hovering shows a highlighted hover state and a tooltip with the active period, discount (`-50%` vs `Standard`), current rates, next transition time, and balance details. Clicking opens the dashboard popup.
 
 ## Pricing
 
@@ -49,7 +50,16 @@ Pricing windows are calculated locally; DeepSeek does not expose a live pricing 
 
 1. **Official tier:** downloads `https://cdn.jsdelivr.net/gh/NateScarlet/holiday-cn@master/{year}.json`, stores off-days in an application-level `PersistentStateComponent`, and refreshes at most once every 24 hours. Make-up workdays (`isOffDay: false`) are ignored as holidays. In November and December, next year's schedule is prefetched.
 2. **Fallback tier:** if official data is unavailable, deterministic rules apply: Gregorian New Year (Jan 1), Lunar New Year's Eve and days 1–3, Qingming (solar longitude 15°, computed deterministically for China Standard Time), Labour Day (May 1), Dragon Boat Festival (lunar 5/5), Mid-Autumn Festival (lunar 8/15), and National Day (Oct 1–3).
-3. Holiday dates are evaluated on the Chinese local calendar date (UTC+8). The popup shows whether official or fallback data is currently in use.
+3. Holiday dates are evaluated on the Chinese local calendar date (UTC+8). The popup footer shows whether the **Official State Council Cache** or **Lunar Fallback** is currently in use.
+
+## Dashboard popup
+
+Clicking the status bar widget opens a 440px dashboard popup with four sections:
+
+1. **Hero status card** — tinted emerald/red card with a glowing status dot, pill label (`OFF-PEAK · HALF PRICE` or `PEAK · STANDARD RATE`), balance pill + refresh icon button, a large tabular `H:MM:SS` countdown ticking every second, and the next transition line in your selected timezone.
+2. **Price windows & 24-hour timeline** — four cycling window rows with the active row highlighted, plus a proportional green/red timeline bar with a live current-time needle and a compact `[ Local | UTC ]` toggle that converts every timestamp and shows the active zone label (for example `America/Denver · GMT-7` or `UTC · GMT+0`).
+3. **Active vs. next rate comparison** — side-by-side **DeepSeek V4.1 Flash** and **DeepSeek V4 Pro** columns with `INPUT`, `CACHED`, and `OUTPUT` prices for the active period, followed by the upcoming transition state and muted upcoming rates in the same column alignment.
+4. **Footer metadata strip** — holiday calendar source, last balance sync time, and a gear button that opens **Settings → Tools → DeepSeek Status**.
 
 ## Installation
 
@@ -87,8 +97,9 @@ Open **Settings / Preferences → Tools → DeepSeek Status**.
 | --- | --- |
 | **API Key** | Optional DeepSeek API key for live balance polling. Stored in `PasswordSafe` via `CredentialAttributes`; never logged or written to disk by the plugin. |
 | **Balance polling interval** | Minutes between balance requests (default `15`, range `1–1440`). Polling is skipped when no key is configured. |
-| **Show account balance in status bar** | Toggles the balance segment of the widget text. |
-| **Show countdown to next pricing window in status bar** | Toggles the compact countdown segment of the widget text. |
+| **Show account balance in status bar** | Toggles the balance segment next to the countdown. |
+| **Show next period label in status bar** | Appends a compact next-period indicator (for example `→ Peak`) after the countdown/balance. |
+| **Show seconds in status bar countdown** | Switches the collapsed widget between `H:MM:SS` (default) and `Hh Mm`. The popup countdown always ticks in `H:MM:SS`. |
 | **Test Connection** | Calls the balance endpoint with the entered key on a background thread and reports the result without saving it. |
 
 You can also obtain an API key from [platform.deepseek.com](https://platform.deepseek.com/).
@@ -99,7 +110,7 @@ You can also obtain an API key from [platform.deepseek.com](https://platform.dee
 - The key is never logged, included in exception messages, or displayed in the widget, tooltip, popup, or test fixtures.
 - Network calls and PasswordSafe access always run on background threads/IO dispatchers, never on the EDT.
 - Balance failures degrade gracefully: `401` surfaces an invalid-key state; network/timeout/malformed responses retain the last known balance with a stale timestamp and retry on the next scheduled poll.
-- The plugin is disposable and cleans up coroutine scopes, listeners, and status bar registrations when unloaded.
+- The plugin is disposable and cleans up coroutine scopes, listeners, status bar registrations, and all 1-second UI countdown timers (widget and popup) when unloaded or closed.
 
 ## Development
 
@@ -130,9 +141,10 @@ src/main/kotlin/com/github/moritzhayden/deepseekstatus/
   DeepSeekBalanceClient.kt          HttpClient + kotlinx.serialization balance client
   DeepSeekSettings.kt               Persistent settings service + PasswordSafe key store
   DeepSeekStatusService.kt          Application-level coroutine polling/state service
-  StatusFormatting.kt               Status bar text, tooltip HTML, countdown/rate formatting
-  DeepSeekStatusBarWidget.kt        Status bar widget + factory
-  DeepSeekStatusPopup.kt            Popup with rates, countdown, balance breakdown, refresh
+  StatusFormatting.kt               Countdown/timer, rates, money, timezone, tooltip formatting
+  StatusVisuals.kt                  Theme-adaptive colors, fonts, card/dot/pill painting helpers
+  DeepSeekStatusBarWidget.kt        Custom component status bar widget (dot + countdown + balance) + factory
+  DeepSeekStatusPopup.kt            Dashboard popup (hero, timeline, rate comparison, footer)
   DeepSeekSettingsConfigurable.kt   Tools settings page (Kotlin UI DSL v2)
 src/main/resources/META-INF/
   plugin.xml                        Plugin manifest and extension registrations

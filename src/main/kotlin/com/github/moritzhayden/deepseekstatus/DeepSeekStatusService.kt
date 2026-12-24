@@ -190,6 +190,29 @@ class DeepSeekStatusService : Disposable {
         publish()
     }
 
+    /**
+     * Pure local pricing evaluation for a specific instant. Used by the dashboard
+     * timeline and window rows. Never performs network I/O.
+     */
+    fun pricingAt(instant: Instant): PricingSnapshot = pricingCalculator.calculate(instant)
+
+    /**
+     * Recomputes and publishes the current state without forcing a balance poll.
+     * Called by UI countdown timers when a pricing window boundary is reached.
+     */
+    fun requestStateRefresh() {
+        if (disposed) return
+        scope.launch {
+            try {
+                publish()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log.warn("DeepSeek status refresh failed", e)
+            }
+        }
+    }
+
     fun currentSnapshot(): StatusSnapshot {
         snapshot?.let { return it }
         val built = synchronized(lock) { buildSnapshotLocked() }

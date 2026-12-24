@@ -12,6 +12,7 @@ class DeepSeekSettingsBean {
     var pollingIntervalMinutes: Int = DeepSeekSettings.DEFAULT_POLLING_INTERVAL_MINUTES
     var showBalance: Boolean = true
     var showNextTransition: Boolean = false
+    var showSeconds: Boolean = true
 }
 
 @Service(Service.Level.APP)
@@ -41,7 +42,8 @@ class DeepSeekSettingsService : PersistentStateComponent<DeepSeekSettingsBean> {
                 DeepSeekSettings.MAX_POLLING_INTERVAL_MINUTES
             ),
             showBalance = bean.showBalance,
-            showNextTransition = bean.showNextTransition
+            showNextTransition = bean.showNextTransition,
+            showSeconds = bean.showSeconds
         )
 
     fun update(newSettings: DeepSeekSettings) {
@@ -51,6 +53,7 @@ class DeepSeekSettingsService : PersistentStateComponent<DeepSeekSettingsBean> {
         )
         bean.showBalance = newSettings.showBalance
         bean.showNextTransition = newSettings.showNextTransition
+        bean.showSeconds = newSettings.showSeconds
     }
 }
 
