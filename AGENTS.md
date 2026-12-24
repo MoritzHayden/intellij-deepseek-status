@@ -86,7 +86,8 @@ Before marking any task complete, run and verify:
 
 8. Implementation Notes (Current)
 
-• Plugin ID: com.github.moritzhayden.deepseekstatus. Vendor: Hayden Moritz (https://github.com/MoritzHayden).
+• Plugin ID: com.github.moritzhayden.deepseekstatus. Marketplace numeric Plugin ID: 37723. Marketplace URL: https://plugins.jetbrains.com/plugin/37723-deepseek-status. Vendor: Hayden Moritz (https://github.com/MoritzHayden).
+• Versioning: the current released Git tag is `v0.3.0`; the project version in `gradle.properties` is `0.3.0` (Gradle injects it into `plugin.xml`). The next release must use a version greater than `0.3.0`, such as `0.3.1` or `0.4.0`, to publish a new update to Marketplace listing 37723.
 • Toolchain: Gradle 9.9.1 wrapper, Kotlin 2.4.21 / JVM 21, IntelliJ Platform Gradle Plugin 2.20.1, platformVersion 2026.3, sinceBuild 263, kotlinx-serialization-json 1.13.0.
 • Holiday fallback is pure Kotlin (no ICU dependency): 1900–2099 lunar conversion table, Qingming via apparent solar longitude 15° in UTC+8, plus Jan 1, Lunar New Year's Eve + days 1–3, May 1, lunar 5/5, lunar 8/15, Oct 1–3.
 • Official holiday cache is a PersistentStateComponent (`deepseek-status-holidays.xml`), refreshed at most once per 24h; next year prefetched in Nov/Dec. Settings persist in `deepseek-status.xml`.

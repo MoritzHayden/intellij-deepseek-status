@@ -2,9 +2,9 @@
 
 [![Build](https://github.com/MoritzHayden/intellij-deepseek-status/actions/workflows/build.yml/badge.svg)](https://github.com/MoritzHayden/intellij-deepseek-status/actions/workflows/build.yml)
 [![Release](https://img.shields.io/github/v/release/MoritzHayden/intellij-deepseek-status)](https://github.com/MoritzHayden/intellij-deepseek-status/releases)
-[![JetBrains Marketplace](https://img.shields.io/jetbrains/plugin/v/com.github.moritzhayden.deepseekstatus?label=marketplace)](https://plugins.jetbrains.com/plugin/com.github.moritzhayden.deepseekstatus)
-[![Downloads](https://img.shields.io/jetbrains/plugin/d/com.github.moritzhayden.deepseekstatus)](https://plugins.jetbrains.com/plugin/com.github.moritzhayden.deepseekstatus)
-[![Rating](https://img.shields.io/jetbrains/plugin/r/rating/com.github.moritzhayden.deepseekstatus)](https://plugins.jetbrains.com/plugin/com.github.moritzhayden.deepseekstatus)
+[![JetBrains Marketplace Version](https://img.shields.io/jetbrains/plugin/v/37723-deepseek-status.svg)](https://plugins.jetbrains.com/plugin/37723-deepseek-status)
+[![JetBrains Marketplace Downloads](https://img.shields.io/jetbrains/plugin/d/37723-deepseek-status.svg)](https://plugins.jetbrains.com/plugin/37723-deepseek-status)
+[![JetBrains Marketplace Rating](https://img.shields.io/jetbrains/plugin/r/rating/37723-deepseek-status.svg)](https://plugins.jetbrains.com/plugin/37723-deepseek-status)
 [![License: MIT](https://img.shields.io/github/license/MoritzHayden/intellij-deepseek-status)](LICENSE)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![IntelliJ IDEA](https://img.shields.io/badge/IntelliJ%20IDEA-2026.3%2B-000000?logo=intellijidea&logoColor=white)](https://www.jetbrains.com/idea/)
@@ -61,11 +61,25 @@ Clicking the status bar widget opens a 440px dashboard popup with four sections:
 3. **Active vs. next rate comparison** — side-by-side **DeepSeek V4.1 Flash** and **DeepSeek V4 Pro** columns with `INPUT`, `CACHED`, and `OUTPUT` prices for the active period, followed by the upcoming transition state and muted upcoming rates in the same column alignment.
 4. **Footer metadata strip** — holiday calendar source, last balance sync time, and a gear button that opens **Settings → Tools → DeepSeek Status**.
 
+## Screenshots
+
+Screenshots are not captured yet. Once available, save them to these paths and replace this placeholder with the commented image embeds below:
+
+- `docs/images/status-bar.png` — status bar widget in Peak and Off-Peak states.
+- `docs/images/popup-dashboard.png` — the 440px dashboard popup with the timeline and rate comparison.
+
+```markdown
+<!--
+![Status bar widget](docs/images/status-bar.png)
+![Dashboard popup](docs/images/popup-dashboard.png)
+-->
+```
+
 ## Installation
 
 ### From JetBrains Marketplace
 
-Search for **DeepSeek Status** in **Settings / Preferences → Plugins → Marketplace** and install it.
+Install [DeepSeek Status](https://plugins.jetbrains.com/plugin/37723-deepseek-status) from the JetBrains Marketplace or search for **DeepSeek Status** in **Settings / Preferences → Plugins → Marketplace**.
 
 ### From a release archive
 
@@ -80,7 +94,7 @@ Requires **JDK 21** (the project is configured for the IntelliJ Platform 2026.3 
 
 ```bash
 ./gradlew buildPlugin
-# Archive: build/distributions/intellij-deepseek-status-0.1.0.zip
+# Archive: build/distributions/intellij-deepseek-status-0.3.0.zip
 ```
 
 Run a sandbox IDE with the plugin installed:
@@ -155,15 +169,17 @@ src/test/kotlin/...                 JUnit 5 test suite
 ## CI/CD & releasing
 
 - `.github/workflows/build.yml` runs tests and builds/uploads the plugin zip on pushes and pull requests to `main`.
-- `.github/workflows/release.yml` runs on `v*` tags, creates a GitHub Release with the plugin zip attached, and publishes to JetBrains Marketplace when the `PUBLISH_TOKEN` secret is configured.
+- `.github/workflows/release.yml` runs on `v*` tags, creates a GitHub Release with the plugin zip attached, and publishes updates to the existing [JetBrains Marketplace listing](https://plugins.jetbrains.com/plugin/37723-deepseek-status) when the `PUBLISH_TOKEN` secret is configured.
+- The current released tag is `v0.3.0`. The next release must use a version greater than `0.3.0` (for example `0.3.1` or `0.4.0`), and `pluginVersion` in `gradle.properties` must match the tag.
 
 To publish a release:
 
 1. Configure repository secrets: `PUBLISH_TOKEN`, `CERTIFICATE_CHAIN`, `PRIVATE_KEY`, and `PRIVATE_KEY_PASSWORD` (or sign locally and upload manually to the Marketplace).
-2. Tag and push:
+2. Update `pluginVersion` in `gradle.properties` to the next version, for example `0.3.1`.
+3. Tag and push:
    ```bash
-   git tag v0.1.0
-   git push origin v0.1.0
+   git tag v0.3.1
+   git push origin v0.3.1
    ```
 
 ## License
