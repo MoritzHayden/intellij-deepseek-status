@@ -1,5 +1,6 @@
 # Gradle
 .gradle/
+.kotlin/
 build/
 !gradle/wrapper/gradle-wrapper.jar
 
@@ -14,11 +15,24 @@ build/
 *.iws
 out/
 
-# Local secrets & environment variables
+# Local secrets, signing material & environment variables
 .env
-.env.local
+.env.*
 *.local.properties
 local.properties
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.cer
+*.crt
+
+# Logs & dumps
+*.log
+*.hprof
+hs_err_pid*
 
 # macOS / Windows / Linux OS
 .DS_Store

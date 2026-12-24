@@ -1,0 +1,43 @@
+<idea-plugin>
+    <id>com.github.moritzhayden.deepseekstatus</id>
+    <name>DeepSeek Status</name>
+    <vendor url="https://github.com/MoritzHayden">Hayden Moritz</vendor>
+
+    <description><![CDATA[
+        <p>DeepSeek Status keeps DeepSeek API pricing and account balance visible directly in the IDE status bar.</p>
+        <ul>
+            <li><b>Peak vs. Off-Peak pricing windows</b> calculated locally in UTC (weekdays 01:00–04:00 and 06:00–10:00 UTC are Peak; weekends and Chinese public holidays are Off-Peak at 50% off).</li>
+            <li><b>Active token rates</b> for <code>deepseek-flash</code> (DeepSeek-V4.1-Flash-1214) and <code>deepseek-v4-pro</code> (DeepSeek-V4-Pro-0813) in the status bar popup.</li>
+            <li><b>Live account balance</b> from <code>https://api.deepseek.com/user/balance</code> when an API key is configured and stored securely in the IDE password safe.</li>
+            <li><b>Official Chinese holiday schedule</b> from holiday-cn, cached locally for 24 hours with a deterministic lunar-calendar fallback (including the Qingming solar term).</li>
+        </ul>
+        <p>Click the status bar widget for the current pricing period, reason, countdown to the next transition, full rate table, balance breakdown, and a Refresh Now action. Configure the API key, polling interval, and status bar display options under <b>Settings &gt; Tools &gt; DeepSeek Status</b>.</p>
+    ]]></description>
+
+    <change-notes><![CDATA[
+        <p><b>0.1.0</b></p>
+        <ul>
+            <li>Initial release: UTC peak/off-peak pricing indicator, live DeepSeek balance widget, popup rate table, and settings page.</li>
+        </ul>
+    ]]></change-notes>
+
+    <depends>com.intellij.modules.platform</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <statusBarWidgetFactory
+            id="DeepSeekStatusWidget"
+            implementation="com.github.moritzhayden.deepseekstatus.DeepSeekStatusBarWidgetFactory"
+            order="first"/>
+        <applicationConfigurable
+            parentId="tools"
+            id="com.github.moritzhayden.deepseekstatus.settings"
+            displayName="DeepSeek Status"
+            instance="com.github.moritzhayden.deepseekstatus.DeepSeekSettingsConfigurable"/>
+        <applicationService
+            serviceImplementation="com.github.moritzhayden.deepseekstatus.HolidayCacheService"/>
+        <applicationService
+            serviceImplementation="com.github.moritzhayden.deepseekstatus.DeepSeekSettingsService"/>
+        <applicationService
+            serviceImplementation="com.github.moritzhayden.deepseekstatus.DeepSeekStatusService"/>
+    </extensions>
+</idea-plugin>

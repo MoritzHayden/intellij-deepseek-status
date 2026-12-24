@@ -83,3 +83,20 @@ Before marking any task complete, run and verify:
 • Secrets: Never log the user's DeepSeek API key in idea.log, exception messages, or test fixtures.
 • Immutability: Model pricing schedules, API responses, and widget state as immutable Kotlin data class instances.
 • Scope Discipline: Keep UI minimal—use native IntelliJ JBUI, SimpleColoredComponent, and standard Swing/Kotlin UI DSL v2 (panel { ... }) for the Settings page.
+
+8. Implementation Notes (Current)
+
+• Plugin ID: com.github.moritzhayden.deepseekstatus. Vendor: Hayden Moritz (https://github.com/MoritzHayden).
+• Toolchain: Gradle 9.9.1 wrapper, Kotlin 2.4.21 / JVM 21, IntelliJ Platform Gradle Plugin 2.20.1, platformVersion 2026.3, sinceBuild 263, kotlinx-serialization-json 1.13.0.
+• Holiday fallback is pure Kotlin (no ICU dependency): 1900–2099 lunar conversion table, Qingming via apparent solar longitude 15° in UTC+8, plus Jan 1, Lunar New Year's Eve + days 1–3, May 1, lunar 5/5, lunar 8/15, Oct 1–3.
+• Official holiday cache is a PersistentStateComponent (`deepseek-status-holidays.xml`), refreshed at most once per 24h; next year prefetched in Nov/Dec. Settings persist in `deepseek-status.xml`.
+• Application services: DeepSeekStatusService (coroutine ticker/polling, immutable StatusSnapshot broadcast via invokeLater), DeepSeekSettingsService, HolidayCacheService.
+• UI: StatusBarWidget + JBPopup with SimpleColoredComponent/JBTable; Settings Configurable uses Kotlin UI DSL v2 `panel { ... }`, PasswordField, spinner, toggles, Test Connection.
+• CI: `.github/workflows/build.yml` (test + buildPlugin + artifact upload) and `.github/workflows/release.yml` (tag-triggered release via softprops/action-gh-release@v2 + guarded publishPlugin using PUBLISH_TOKEN/signing secrets).
+• Local JDK 21 note: if the default `java` is not 21, set `JAVA_HOME` to a JDK 21 installation before running Gradle.
+
+Commands:
+• ./gradlew test
+• ./gradlew buildPlugin
+• ./gradlew verifyPlugin
+• ./gradlew runIde
