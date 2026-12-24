@@ -1,7 +1,7 @@
 <idea-plugin>
     <id>com.github.moritzhayden.deepseekstatus</id>
     <name>DeepSeek Status</name>
-    <vendor url="https://github.com/MoritzHayden">Hayden Moritz</vendor>
+    <vendor email="me@hmoritz.dev" url="https://hmoritz.dev">Hayden Moritz</vendor>
 
     <description><![CDATA[
         <p>DeepSeek Status keeps DeepSeek API pricing and account balance visible directly in the IDE status bar.</p>
