@@ -54,6 +54,12 @@ A lightweight JetBrains IDE status bar widget for **IntelliJ IDEA 2026.3+** and 
 
 The dot sits immediately left of the countdown (`H:MM:SS` by default, `Hh Mm` when seconds are disabled), followed by the primary balance when an API key is configured. Hovering shows a highlighted hover state and a tooltip with the active period, discount (`-50%` vs `Standard`), current rates, next transition time, and balance details. Clicking opens the dashboard popup.
 
+<p align="center">
+  <img src="docs/images/status-bar.png" alt="Status bar widget showing a green off-peak dot, countdown, and account balance" width="244">
+  <br>
+  <sub>Off-Peak status bar widget with a live countdown and account balance</sub>
+</p>
+
 ## Pricing
 
 Rates are USD per 1M tokens. Off-Peak rates are 50% of Peak rates.
@@ -84,17 +90,32 @@ Clicking the status bar widget opens a 440px dashboard popup with four sections:
 
 ## Screenshots
 
-Screenshots are not captured yet. Once available, save them to these paths and replace this placeholder with the commented image embeds below:
+### Dashboard popup
 
-- `docs/images/status-bar.png` — status bar widget in Peak and Off-Peak states.
-- `docs/images/popup-dashboard.png` — the 440px dashboard popup with the timeline and rate comparison.
+The dashboard adapts to the selected theme and can display price windows in either your local timezone or UTC.
 
-```markdown
-<!--
-![Status bar widget](docs/images/status-bar.png)
-![Dashboard popup](docs/images/popup-dashboard.png)
--->
-```
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/images/dashboard-local-dark.png" alt="Dashboard popup in dark theme showing price windows in local time" width="340"><br>
+      <sub><b>Local time · Dark theme</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/images/dashboard-local-light.png" alt="Dashboard popup in light theme showing price windows in local time" width="340"><br>
+      <sub><b>Local time · Light theme</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/images/dashboard-utc-dark.png" alt="Dashboard popup in dark theme showing price windows in UTC" width="340"><br>
+      <sub><b>UTC · Dark theme</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/images/dashboard-utc-light.png" alt="Dashboard popup in light theme showing price windows in UTC" width="340"><br>
+      <sub><b>UTC · Light theme</b></sub>
+    </td>
+  </tr>
+</table>
 
 ## Installation
 
@@ -138,6 +159,12 @@ Open **Settings / Preferences → Tools → DeepSeek Status**.
 | **Test Connection** | Calls the balance endpoint with the entered key on a background thread and reports the result without saving it. |
 
 You can also obtain an API key from [platform.deepseek.com](https://platform.deepseek.com/).
+
+<p align="center">
+  <img src="docs/images/settings.png" alt="DeepSeek Status settings page under Tools, showing API key, polling interval, display toggles, popup theme, and connection test" width="800">
+  <br>
+  <sub><b>Settings → Tools → DeepSeek Status</b></sub>
+</p>
 
 ## Security & privacy
 
