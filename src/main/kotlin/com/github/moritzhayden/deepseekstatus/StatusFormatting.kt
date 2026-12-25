@@ -225,6 +225,18 @@ object StatusFormatting {
         return parts.joinToString(" · ")
     }
 
+    fun widgetTooltipText(
+        snapshot: StatusSnapshot,
+        zone: ZoneId = ZoneId.systemDefault(),
+        now: Instant = snapshot.instant
+    ): String {
+        val pricing = snapshot.pricing
+        val next = pricing.nextPeriod.label
+        val transition = formatClock(pricing.nextTransition, zone)
+        val zoneName = shortZoneName(pricing.nextTransition, zone)
+        return "DeepSeek ${periodHeadline(pricing.period)} · $next at $transition $zoneName"
+    }
+
     fun tooltipHtml(
         snapshot: StatusSnapshot,
         zone: ZoneId = ZoneId.systemDefault(),

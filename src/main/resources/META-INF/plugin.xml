@@ -15,6 +15,20 @@
     ]]></description>
 
     <change-notes><![CDATA[
+        <p><b>0.3.4</b></p>
+        <ul>
+            <li>Added a dark-first popup palette with a live sun/moon theme toggle and a Dark/Light/System theme setting.</li>
+            <li>Hovering over the status bar widget now opens the dashboard popup; clicking pins it until clicking outside or pressing Esc.</li>
+            <li>Replaced the verbose HTML tooltip with a concise one-line summary.</li>
+        </ul>
+        <p><b>0.3.3</b></p>
+        <ul>
+            <li>Fixed a NullPointerException when opening the status bar popup caused by direct Swing accessibleContext field access.</li>
+        </ul>
+        <p><b>0.3.2</b></p>
+        <ul>
+            <li>Fixed the status bar widget rendering at zero width by switching to a native JBLabel with a custom painted status dot icon and explicit non-zero minimum size.</li>
+        </ul>
         <p><b>0.3.1</b></p>
         <ul>
             <li>Replaced deprecated IntelliJ Platform APIs used by the status bar widget for compatibility with future IDE releases.</li>

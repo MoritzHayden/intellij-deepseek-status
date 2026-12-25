@@ -10,36 +10,31 @@ import java.awt.RenderingHints
 import java.awt.geom.RoundRectangle2D
 
 /**
- * Theme-adaptive colour tokens for the status bar widget and dashboard popup.
- * Values use IntelliJ's JBColor(dark, light) convention so they resolve against
- * the active editor theme at paint time.
+ * Explicit dashboard colour tokens. The popup defaults to the dark palette and can
+ * switch to the light palette at runtime without depending on IDE theme heuristics.
  */
-object StatusPalette {
-    val offPeakAccent: Color = JBColor(Color(0x3FB950), Color(0x1A7F37))
-    val peakAccent: Color = JBColor(Color(0xF85149), Color(0xCF222E))
-
-    val offPeakHeroBackground: Color = JBColor(Color(0x132A20), Color(0xE6F6EC))
-    val peakHeroBackground: Color = JBColor(Color(0x2D1618), Color(0xFDECEC))
-
-    val cardSurface: Color = JBColor(Color(0x26282D), Color(0xFFFFFF))
-    val cardBorder: Color = JBColor(Color(0x393B40), Color(0xDFE1E5))
-    val elevatedRow: Color = JBColor(Color(0x34373D), Color(0xF0F2F5))
-    val activeOffPeakRow: Color = JBColor(Color(0x1D382C), Color(0xD7F0E0))
-    val activePeakRow: Color = JBColor(Color(0x3A1F21), Color(0xFBDDDD))
-
-    val pillBackground: Color = JBColor(Color(0x33363C), Color(0xF0F2F5))
-    val toggleBackground: Color = JBColor(Color(0x1E2024), Color(0xF0F2F5))
-    val toggleSelected: Color = JBColor(Color(0x3C4048), Color(0xFFFFFF))
-
-    val textPrimary: Color = JBColor(Color(0xE6E8EB), Color(0x1F2328))
-    val textSecondary: Color = JBColor(Color(0x9DA0A6), Color(0x636A72))
-    val textMuted: Color = JBColor(Color(0x7A7E85), Color(0x8A9098))
-
-    val divider: Color = JBColor(Color(0x3A3D42), Color(0xE4E6EA))
-    val timelineTrack: Color = JBColor(Color(0x33363B), Color(0xE8EAED))
-    val timelineNeedle: Color = JBColor(Color(0xFFFFFF), Color(0x1F2328))
-    val hoverOverlay: Color = JBColor(Color(0xFFFFFF), Color(0x000000))
-
+data class StatusPalette(
+    val background: Color,
+    val offPeakAccent: Color,
+    val peakAccent: Color,
+    val offPeakHeroBackground: Color,
+    val peakHeroBackground: Color,
+    val cardSurface: Color,
+    val cardBorder: Color,
+    val elevatedRow: Color,
+    val activeOffPeakRow: Color,
+    val activePeakRow: Color,
+    val pillBackground: Color,
+    val toggleBackground: Color,
+    val toggleSelected: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val textMuted: Color,
+    val divider: Color,
+    val timelineTrack: Color,
+    val timelineNeedle: Color,
+    val hoverOverlay: Color
+) {
     fun accent(period: RatePeriod): Color =
         if (period == RatePeriod.PEAK) peakAccent else offPeakAccent
 
@@ -48,6 +43,62 @@ object StatusPalette {
 
     fun activeRowBackground(period: RatePeriod): Color =
         if (period == RatePeriod.PEAK) activePeakRow else activeOffPeakRow
+
+    companion object {
+        val DARK: StatusPalette = StatusPalette(
+            background = Color(0x0F172A),
+            offPeakAccent = Color(0x3FB950),
+            peakAccent = Color(0xF85149),
+            offPeakHeroBackground = Color(0x132A24),
+            peakHeroBackground = Color(0x2D161C),
+            cardSurface = Color(0x161E2E),
+            cardBorder = Color(0x263244),
+            elevatedRow = Color(0x1E293B),
+            activeOffPeakRow = Color(0x1B3A2E),
+            activePeakRow = Color(0x3B1D23),
+            pillBackground = Color(0x1E293B),
+            toggleBackground = Color(0x1E293B),
+            toggleSelected = Color(0x334155),
+            textPrimary = Color(0xE2E8F0),
+            textSecondary = Color(0x94A3B8),
+            textMuted = Color(0x64748B),
+            divider = Color(0x263244),
+            timelineTrack = Color(0x263244),
+            timelineNeedle = Color(0xF8FAFC),
+            hoverOverlay = Color(0xFFFFFF)
+        )
+
+        val LIGHT: StatusPalette = StatusPalette(
+            background = Color(0xF8FAFC),
+            offPeakAccent = Color(0x1A7F37),
+            peakAccent = Color(0xCF222E),
+            offPeakHeroBackground = Color(0xE6F6EC),
+            peakHeroBackground = Color(0xFDECEC),
+            cardSurface = Color(0xFFFFFF),
+            cardBorder = Color(0xE2E8F0),
+            elevatedRow = Color(0xF1F5F9),
+            activeOffPeakRow = Color(0xD7F0E0),
+            activePeakRow = Color(0xFBDDDD),
+            pillBackground = Color(0xF1F5F9),
+            toggleBackground = Color(0xF1F5F9),
+            toggleSelected = Color(0xFFFFFF),
+            textPrimary = Color(0x0F172A),
+            textSecondary = Color(0x475569),
+            textMuted = Color(0x64748B),
+            divider = Color(0xE2E8F0),
+            timelineTrack = Color(0xE2E8F0),
+            timelineNeedle = Color(0x0F172A),
+            hoverOverlay = Color(0x000000)
+        )
+
+        fun isSystemDark(): Boolean = !JBColor.isBright()
+
+        fun forMode(mode: PopupThemeMode): StatusPalette = when (mode) {
+            PopupThemeMode.DARK -> DARK
+            PopupThemeMode.LIGHT -> LIGHT
+            PopupThemeMode.SYSTEM -> if (isSystemDark()) DARK else LIGHT
+        }
+    }
 }
 
 object StatusFonts {

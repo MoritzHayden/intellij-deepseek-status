@@ -13,6 +13,7 @@ class DeepSeekSettingsBean {
     var showBalance: Boolean = true
     var showNextTransition: Boolean = false
     var showSeconds: Boolean = true
+    var popupThemeMode: PopupThemeMode = PopupThemeMode.DARK
 }
 
 @Service(Service.Level.APP)
@@ -43,7 +44,8 @@ class DeepSeekSettingsService : PersistentStateComponent<DeepSeekSettingsBean> {
             ),
             showBalance = bean.showBalance,
             showNextTransition = bean.showNextTransition,
-            showSeconds = bean.showSeconds
+            showSeconds = bean.showSeconds,
+            popupThemeMode = bean.popupThemeMode
         )
 
     fun update(newSettings: DeepSeekSettings) {
@@ -54,6 +56,7 @@ class DeepSeekSettingsService : PersistentStateComponent<DeepSeekSettingsBean> {
         bean.showBalance = newSettings.showBalance
         bean.showNextTransition = newSettings.showNextTransition
         bean.showSeconds = newSettings.showSeconds
+        bean.popupThemeMode = newSettings.popupThemeMode
     }
 }
 

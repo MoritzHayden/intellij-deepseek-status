@@ -3,7 +3,9 @@ package com.github.moritzhayden.deepseekstatus
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.service
 import com.intellij.openapi.options.Configurable
+import com.intellij.openapi.ui.ComboBox
 import com.intellij.ui.JBIntSpinner
+import com.intellij.ui.SimpleListCellRenderer
 import com.intellij.ui.components.JBCheckBox
 import com.intellij.ui.components.JBPasswordField
 import com.intellij.ui.dsl.builder.AlignX
@@ -11,6 +13,7 @@ import com.intellij.ui.dsl.builder.panel
 import javax.swing.JButton
 import javax.swing.JComponent
 import javax.swing.JLabel
+import javax.swing.JList
 import javax.swing.event.DocumentEvent
 import javax.swing.event.DocumentListener
 
@@ -21,6 +24,7 @@ class DeepSeekSettingsConfigurable : Configurable {
     private var showBalanceCheck: JBCheckBox? = null
     private var showNextCheck: JBCheckBox? = null
     private var showSecondsCheck: JBCheckBox? = null
+    private var themeCombo: ComboBox<PopupThemeMode>? = null
     private var testButton: JButton? = null
     private var testStatusLabel: JLabel? = null
 
@@ -79,6 +83,23 @@ class DeepSeekSettingsConfigurable : Configurable {
                 val check = checkBox("Show seconds in status bar countdown (H:MM:SS instead of Hh Mm)")
                 showSecondsCheck = check.component
             }
+            row("Popup theme:") {
+                val renderer = object : SimpleListCellRenderer<PopupThemeMode>() {
+                    override fun customize(
+                        list: JList<out PopupThemeMode>,
+                        value: PopupThemeMode,
+                        index: Int,
+                        selected: Boolean,
+                        hasFocus: Boolean
+                    ) {
+                        text = themeModeLabel(value)
+                    }
+                }
+                val combo = comboBox(PopupThemeMode.entries, renderer)
+                combo.component.maximumRowCount = PopupThemeMode.entries.size
+                themeCombo = combo.component
+                label("Dark is the default; System follows the active IDE theme.")
+            }
             row {
                 testButton = button("Test Connection") {
                     testConnection()
@@ -102,6 +123,7 @@ class DeepSeekSettingsConfigurable : Configurable {
             showBalanceCheck?.isSelected = settings.showBalance
             showNextCheck?.isSelected = settings.showNextTransition
             showSecondsCheck?.isSelected = settings.showSeconds
+            themeCombo?.selectedItem = settings.popupThemeMode
             apiKeyField?.text = ""
             testStatusLabel?.text = ""
             testButton?.isEnabled = true
@@ -144,10 +166,12 @@ class DeepSeekSettingsConfigurable : Configurable {
         val showBalance = showBalanceCheck?.isSelected ?: settings.showBalance
         val showNext = showNextCheck?.isSelected ?: settings.showNextTransition
         val showSeconds = showSecondsCheck?.isSelected ?: settings.showSeconds
+        val themeMode = themeCombo?.selectedItem as? PopupThemeMode ?: settings.popupThemeMode
         if (interval != settings.pollingIntervalMinutes ||
             showBalance != settings.showBalance ||
             showNext != settings.showNextTransition ||
-            showSeconds != settings.showSeconds
+            showSeconds != settings.showSeconds ||
+            themeMode != settings.popupThemeMode
         ) {
             return true
         }
@@ -161,11 +185,13 @@ class DeepSeekSettingsConfigurable : Configurable {
     }
 
     override fun apply() {
+        val current = settingsService.settings
         val newSettings = DeepSeekSettings(
             pollingIntervalMinutes = intervalSpinner?.number ?: DeepSeekSettings.DEFAULT_POLLING_INTERVAL_MINUTES,
             showBalance = showBalanceCheck?.isSelected ?: true,
             showNextTransition = showNextCheck?.isSelected ?: false,
-            showSeconds = showSecondsCheck?.isSelected ?: true
+            showSeconds = showSecondsCheck?.isSelected ?: true,
+            popupThemeMode = themeCombo?.selectedItem as? PopupThemeMode ?: current.popupThemeMode
         )
         settingsService.update(newSettings)
         statusService.onSettingsChanged()
@@ -229,7 +255,14 @@ class DeepSeekSettingsConfigurable : Configurable {
         showBalanceCheck = null
         showNextCheck = null
         showSecondsCheck = null
+        themeCombo = null
         testButton = null
         testStatusLabel = null
+    }
+
+    private fun themeModeLabel(mode: PopupThemeMode): String = when (mode) {
+        PopupThemeMode.DARK -> "Dark"
+        PopupThemeMode.LIGHT -> "Light"
+        PopupThemeMode.SYSTEM -> "System"
     }
 }

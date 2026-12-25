@@ -179,11 +179,18 @@ sealed interface BalanceState {
     ) : BalanceState
 }
 
+enum class PopupThemeMode {
+    DARK,
+    LIGHT,
+    SYSTEM
+}
+
 data class DeepSeekSettings(
     val pollingIntervalMinutes: Int = DEFAULT_POLLING_INTERVAL_MINUTES,
     val showBalance: Boolean = true,
     val showNextTransition: Boolean = false,
-    val showSeconds: Boolean = true
+    val showSeconds: Boolean = true,
+    val popupThemeMode: PopupThemeMode = PopupThemeMode.DARK
 ) {
     companion object {
         const val DEFAULT_POLLING_INTERVAL_MINUTES = 15

@@ -46,4 +46,23 @@ class FormattingTest {
         service.update(DeepSeekSettings(showSeconds = false))
         assertEquals(false, service.settings.showSeconds)
     }
+
+    @Test
+    fun `settings service defaults popup theme to dark and persists theme mode`() {
+        val service = DeepSeekSettingsService()
+        assertEquals(PopupThemeMode.DARK, service.settings.popupThemeMode)
+        assertEquals(PopupThemeMode.DARK, service.state.popupThemeMode)
+
+        service.update(service.settings.copy(popupThemeMode = PopupThemeMode.LIGHT))
+        assertEquals(PopupThemeMode.LIGHT, service.settings.popupThemeMode)
+        assertEquals(PopupThemeMode.LIGHT, service.state.popupThemeMode)
+
+        val restored = DeepSeekSettingsService()
+        restored.loadState(service.state)
+        assertEquals(PopupThemeMode.LIGHT, restored.settings.popupThemeMode)
+
+        restored.update(restored.settings.copy(popupThemeMode = PopupThemeMode.SYSTEM))
+        assertEquals(PopupThemeMode.SYSTEM, restored.settings.popupThemeMode)
+        assertEquals(PopupThemeMode.SYSTEM, restored.state.popupThemeMode)
+    }
 }

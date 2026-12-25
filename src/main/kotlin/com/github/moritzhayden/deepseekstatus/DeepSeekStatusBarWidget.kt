@@ -1,26 +1,30 @@
 package com.github.moritzhayden.deepseekstatus
 
 import com.intellij.openapi.Disposable
+import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.service
+import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.wm.CustomStatusBarWidget
 import com.intellij.openapi.wm.StatusBar
 import com.intellij.openapi.wm.StatusBarWidget
 import com.intellij.openapi.wm.StatusBarWidgetFactory
+import com.intellij.ui.components.JBLabel
 import com.intellij.util.ui.JBUI
 import kotlinx.coroutines.CoroutineScope
+import java.awt.Color
+import java.awt.Component
 import java.awt.Cursor
 import java.awt.Dimension
-import java.awt.Font
 import java.awt.Graphics
 import java.awt.Graphics2D
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import java.time.Instant
 import java.time.ZoneId
+import javax.swing.Icon
 import javax.swing.JComponent
-import javax.swing.JPanel
 import javax.swing.SwingUtilities
 import javax.swing.ToolTipManager
 import javax.swing.Timer
@@ -46,16 +50,67 @@ class DeepSeekStatusBarWidgetFactory : StatusBarWidgetFactory {
     }
 }
 
-class DeepSeekStatusBarWidget(
-    private val project: Project
+/**
+ * Crisp status dot used as the leading icon of the status bar label.
+ * The icon canvas is 10px (scaled) and the filled circle is 8px (scaled), centered.
+ */
+internal class StatusDotIcon(val color: Color) : Icon {
+    private val iconSize: Int = JBUI.scale(10)
+    private val dotSize: Int = JBUI.scale(8)
+
+    override fun getIconWidth(): Int = iconSize
+
+    override fun getIconHeight(): Int = iconSize
+
+    override fun paintIcon(c: Component?, g: Graphics, x: Int, y: Int) {
+        val g2 = g.create() as Graphics2D
+        try {
+            StatusPaint.configure(g2)
+            g2.color = color
+            val offset = (iconSize - dotSize) / 2
+            g2.fillOval(x + offset, y + offset, dotSize, dotSize)
+        } finally {
+            g2.dispose()
+        }
+    }
+
+    companion object {
+        const val OFF_PEAK_COLOR: Int = 0x3FB950
+        const val PEAK_COLOR: Int = 0xF85149
+
+        private val offPeak: StatusDotIcon by lazy { StatusDotIcon(Color(OFF_PEAK_COLOR)) }
+        private val peak: StatusDotIcon by lazy { StatusDotIcon(Color(PEAK_COLOR)) }
+
+        fun forPeriod(period: RatePeriod): StatusDotIcon =
+            if (period == RatePeriod.PEAK) peak else offPeak
+    }
+}
+
+class DeepSeekStatusBarWidget internal constructor(
+    private val project: Project?,
+    private val serviceProvider: () -> DeepSeekStatusService,
+    private val clock: () -> Instant
 ) : CustomStatusBarWidget, Disposable {
-    private val service: DeepSeekStatusService by lazy { service<DeepSeekStatusService>() }
-    private var snapshot: StatusSnapshot = service.currentSnapshot()
-    private val component = WidgetComponent()
+    constructor(project: Project) : this(
+        project = project,
+        serviceProvider = { service<DeepSeekStatusService>() },
+        clock = { Instant.now() }
+    )
+
+    private val log = Logger.getInstance(DeepSeekStatusBarWidget::class.java)
+    private val service: DeepSeekStatusService by lazy { serviceProvider() }
+    private val component = WidgetLabel()
+    private var snapshot: StatusSnapshot? = null
     private var statusBar: StatusBar? = null
     private var disposed = false
     private var listenerAttached = false
     private var lastRequestedTransition: Instant? = null
+
+    private var popup: DeepSeekStatusPopup? = null
+    private var popupPinned = false
+    private var popupVisible = false
+    private var widgetHovered = false
+    private var popupHovered = false
 
     private val listener: (StatusSnapshot) -> Unit = { updated -> applySnapshot(updated) }
 
@@ -63,8 +118,20 @@ class DeepSeekStatusBarWidget(
         isRepeats = true
     }
 
-    init {
-        component.updateState(snapshot, Instant.now())
+    private val hoverOpenTimer = Timer(HOVER_OPEN_DELAY_MS) {
+        if (!disposed && widgetHovered && !popupVisible) {
+            showPopup(pinned = false)
+        }
+    }.apply {
+        isRepeats = false
+    }
+
+    private val closeGraceTimer = Timer(CLOSE_GRACE_MS) {
+        if (!disposed && popupVisible && !popupPinned && !widgetHovered && !popupHovered) {
+            closePopup()
+        }
+    }.apply {
+        isRepeats = false
     }
 
     override fun ID(): String = WIDGET_ID
@@ -81,17 +148,31 @@ class DeepSeekStatusBarWidget(
         applySnapshot(service.currentSnapshot())
     }
 
-    private fun applySnapshot(newSnapshot: StatusSnapshot) {
+    internal fun applySnapshot(newSnapshot: StatusSnapshot) {
         if (disposed) return
         snapshot = newSnapshot
-        component.updateState(newSnapshot, Instant.now())
-        statusBar?.updateWidget(WIDGET_ID)
+        runOnEdt {
+            if (disposed) return@runOnEdt
+            component.updateState(newSnapshot, clock())
+            statusBar?.updateWidget(WIDGET_ID)
+        }
+    }
+
+    private fun runOnEdt(action: () -> Unit) {
+        val app = ApplicationManager.getApplication()
+        if (app != null && !app.isDisposed && !app.isDispatchThread) {
+            app.invokeLater(action)
+        } else if (SwingUtilities.isEventDispatchThread()) {
+            action()
+        } else {
+            SwingUtilities.invokeLater(action)
+        }
     }
 
     private fun onTimerTick() {
         if (disposed) return
-        val now = Instant.now()
-        val current = snapshot
+        val now = clock()
+        val current = snapshot ?: return
         val nextTransition = current.pricing.nextTransition
         if (!now.isBefore(nextTransition) && lastRequestedTransition != nextTransition) {
             lastRequestedTransition = nextTransition
@@ -104,6 +185,14 @@ class DeepSeekStatusBarWidget(
         if (disposed) return
         disposed = true
         timer.stop()
+        hoverOpenTimer.stop()
+        closeGraceTimer.stop()
+        popupPinned = false
+        popupVisible = false
+        popupHovered = false
+        widgetHovered = false
+        popup?.close()
+        popup = null
         if (listenerAttached) {
             service.removeListener(listener)
             listenerAttached = false
@@ -112,129 +201,152 @@ class DeepSeekStatusBarWidget(
         statusBar = null
     }
 
-    private inner class WidgetComponent : JPanel(null) {
-        private var period: RatePeriod = RatePeriod.OFF_PEAK
-        private var now: Instant = Instant.now()
-        private var countdownText: String = ""
-        private var balanceText: String? = null
-        private var nextLabel: String? = null
-        private var hovered = false
+    private fun onWidgetEntered() {
+        if (disposed) return
+        widgetHovered = true
+        closeGraceTimer.stop()
+        if (!popupVisible && !popupPinned) {
+            hoverOpenTimer.restart()
+        }
+    }
 
-        private val baseFont: Font = JBUI.CurrentTheme.StatusBar.font().deriveFont(Font.PLAIN)
-        private val monoFont: Font = Font(Font.MONOSPACED, Font.PLAIN, baseFont.size.coerceAtLeast(10))
-        private val dotSize: Int = JBUI.scale(8)
-        private val dotRadius: Int = dotSize / 2
-        private val dotGap: Int = JBUI.scale(6)
-        private val separator = " · "
+    private fun onWidgetExited() {
+        widgetHovered = false
+        hoverOpenTimer.stop()
+        scheduleCloseGraceIfNeeded()
+    }
 
+    private fun onPopupHover(hovered: Boolean) {
+        if (disposed) return
+        popupHovered = hovered
+        if (hovered) {
+            closeGraceTimer.stop()
+        } else {
+            scheduleCloseGraceIfNeeded()
+        }
+    }
+
+    private fun scheduleCloseGraceIfNeeded() {
+        if (popupVisible && !popupPinned && !widgetHovered && !popupHovered) {
+            closeGraceTimer.restart()
+        } else {
+            closeGraceTimer.stop()
+        }
+    }
+
+    private fun onPopupClosed() {
+        popup = null
+        popupVisible = false
+        popupPinned = false
+        popupHovered = false
+        hoverOpenTimer.stop()
+        closeGraceTimer.stop()
+    }
+
+    private fun togglePopup() {
+        if (disposed) return
+        hoverOpenTimer.stop()
+        closeGraceTimer.stop()
+        if (popup?.isOpen == true) {
+            closePopup()
+        } else {
+            showPopup(pinned = true)
+        }
+    }
+
+    private fun showPopup(pinned: Boolean) {
+        if (disposed) return
+        hoverOpenTimer.stop()
+        closeGraceTimer.stop()
+        val currentProject = project ?: return
+        if (popup?.isOpen == true) {
+            if (pinned) {
+                popupPinned = true
+                closeGraceTimer.stop()
+            }
+            return
+        }
+        popupPinned = pinned
+        popupHovered = false
+        val created = DeepSeekStatusPopup(
+            service = service,
+            project = currentProject,
+            onClosed = { onPopupClosed() },
+            onPopupHoverChanged = { hovered -> onPopupHover(hovered) }
+        )
+        popup = created
+        try {
+            created.show(component, requestFocus = pinned)
+            popupVisible = created.isOpen
+        } catch (e: Exception) {
+            popup = null
+            popupVisible = false
+            popupPinned = false
+            log.warn("Failed to show DeepSeek status popup", e)
+        }
+    }
+
+    private fun closePopup() {
+        hoverOpenTimer.stop()
+        closeGraceTimer.stop()
+        val current = popup
+        popupPinned = false
+        current?.close()
+        if (current == null || !current.isOpen) {
+            onPopupClosed()
+        }
+    }
+
+    private inner class WidgetLabel : JBLabel(PLACEHOLDER_TEXT) {
         init {
+            icon = StatusDotIcon.forPeriod(RatePeriod.OFF_PEAK)
+            iconTextGap = JBUI.scale(6)
+            font = JBUI.Fonts.smallFont()
+            border = JBUI.Borders.empty(0, 6)
             isOpaque = false
-            border = JBUI.Borders.empty(3, 8)
             cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
-            accessibleContext.accessibleName = "DeepSeek Status"
+            name = "DeepSeek Status"
+            getAccessibleContext()?.accessibleName = "DeepSeek Status"
             ToolTipManager.sharedInstance().registerComponent(this)
             addMouseListener(object : MouseAdapter() {
                 override fun mouseEntered(e: MouseEvent) {
-                    hovered = true
-                    repaint()
+                    onWidgetEntered()
                 }
 
                 override fun mouseExited(e: MouseEvent) {
-                    hovered = false
-                    repaint()
+                    onWidgetExited()
                 }
 
                 override fun mouseClicked(e: MouseEvent) {
                     if (disposed || !SwingUtilities.isLeftMouseButton(e)) return
-                    DeepSeekStatusPopup(service, project).show(this@WidgetComponent)
+                    togglePopup()
                 }
             })
         }
 
+        override fun getMinimumSize(): Dimension = preferredSize
+
         fun updateState(snapshot: StatusSnapshot, now: Instant) {
-            this.now = now
             val pricing = snapshot.pricing
-            period = pricing.period
-            countdownText = StatusFormatting.formatTimer(
-                pricing.nextTransition,
-                now,
-                snapshot.settings.showSeconds
-            )
-            balanceText = StatusFormatting.widgetBalanceText(snapshot)
-            nextLabel = if (snapshot.settings.showNextTransition) {
-                "→ ${pricing.nextPeriod.label}"
-            } else {
-                null
+            val zone = ZoneId.systemDefault()
+            val statusText = StatusFormatting.statusBarText(snapshot, zone, now)
+            if (text != statusText) {
+                text = statusText
             }
-            toolTipText = StatusFormatting.tooltipHtml(snapshot, ZoneId.systemDefault(), now)
-            val target = computePreferredSize()
-            if (preferredSize != target) {
-                preferredSize = target
-                revalidate()
+            val targetIcon = StatusDotIcon.forPeriod(pricing.period)
+            if (icon !== targetIcon) {
+                icon = targetIcon
             }
+            toolTipText = StatusFormatting.widgetTooltipText(snapshot, zone, now)
+            revalidate()
             repaint()
-        }
-
-        private fun computePreferredSize(): Dimension {
-            val monoMetrics = getFontMetrics(monoFont)
-            val baseMetrics = getFontMetrics(baseFont)
-            val textHeight = maxOf(monoMetrics.height, baseMetrics.height, dotSize)
-            var width = insets.left + insets.right + dotSize + dotGap + monoMetrics.stringWidth(countdownText)
-            val separatorWidth = baseMetrics.stringWidth(separator)
-            balanceText?.let { width += separatorWidth + baseMetrics.stringWidth(it) }
-            nextLabel?.let { width += separatorWidth + baseMetrics.stringWidth(it) }
-            return Dimension(width, insets.top + insets.bottom + textHeight)
-        }
-
-        override fun paintComponent(g: Graphics) {
-            val g2 = g.create() as Graphics2D
-            try {
-                StatusPaint.configure(g2)
-                if (hovered) {
-                    g2.color = JBUI.CurrentTheme.ActionButton.hoverBackground()
-                    g2.fill(
-                        StatusPaint.roundedShape(
-                            0f,
-                            0f,
-                            width.toFloat(),
-                            height.toFloat(),
-                            JBUI.scale(6).toFloat()
-                        )
-                    )
-                }
-
-                val monoMetrics = getFontMetrics(monoFont)
-                val baseMetrics = getFontMetrics(baseFont)
-                val contentHeight = height - insets.top - insets.bottom
-                val centerY = insets.top + contentHeight / 2
-
-                var x = insets.left
-                g2.color = StatusPalette.accent(period)
-                g2.fillOval(x, centerY - dotRadius, dotSize, dotSize)
-                x += dotSize + dotGap
-
-                val monoBaseline = centerY - monoMetrics.height / 2 + monoMetrics.ascent
-                StatusPaint.drawText(g2, countdownText, x, monoBaseline, monoFont, StatusPalette.textPrimary)
-                x += monoMetrics.stringWidth(countdownText)
-
-                val baseBaseline = centerY - baseMetrics.height / 2 + baseMetrics.ascent
-
-                fun appendSegment(text: String) {
-                    StatusPaint.drawText(g2, separator, x, baseBaseline, baseFont, StatusPalette.textSecondary)
-                    x += baseMetrics.stringWidth(separator)
-                    StatusPaint.drawText(g2, text, x, baseBaseline, baseFont, StatusPalette.textPrimary)
-                    x += baseMetrics.stringWidth(text)
-                }
-
-                balanceText?.let { appendSegment(it) }
-                nextLabel?.let { appendSegment(it) }
-            } finally {
-                g2.dispose()
-            }
         }
     }
 
     companion object {
         const val WIDGET_ID = "DeepSeekStatusWidget"
+        private const val PLACEHOLDER_TEXT = "--:--:--"
+        private const val HOVER_OPEN_DELAY_MS = 350
+        private const val CLOSE_GRACE_MS = 300
     }
 }

@@ -289,6 +289,13 @@ class DeepSeekStatusService : Disposable {
         }
     }
 
+    fun updatePopupThemeMode(mode: PopupThemeMode) {
+        val current = settingsService.settings
+        if (current.popupThemeMode == mode) return
+        settingsService.update(current.copy(popupThemeMode = mode))
+        onSettingsChanged()
+    }
+
     fun updateApiKey(newKey: String?) {
         val normalized = newKey?.trim()?.takeIf { it.isNotEmpty() }
         scope.launch {

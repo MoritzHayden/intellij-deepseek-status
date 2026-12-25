@@ -12,6 +12,7 @@ import com.intellij.util.ui.JBUI
 import java.awt.BasicStroke
 import java.awt.Color
 import java.awt.Component
+import java.awt.Container
 import java.awt.Cursor
 import java.awt.Dimension
 import java.awt.Font
@@ -50,21 +51,37 @@ private data class WindowDefinition(
 
 class DeepSeekStatusPopup(
     private val service: DeepSeekStatusService,
-    private val project: Project
+    private val project: Project,
+    private val onClosed: () -> Unit = {},
+    private val onPopupHoverChanged: (Boolean) -> Unit = {}
 ) {
-    fun show(anchor: Component) {
-        val panel = DeepSeekPopupPanel(service)
+    private var activePopup: com.intellij.openapi.ui.popup.JBPopup? = null
+    private var closedNotified = false
+
+    val isOpen: Boolean
+        get() = activePopup != null
+
+    fun show(anchor: Component, requestFocus: Boolean = true) {
+        if (activePopup != null) return
+        val panel = DeepSeekPopupPanel(
+            snapshotProvider = service::currentSnapshot,
+            pricingAt = service::pricingAt,
+            onRefreshRequested = service::refreshNow,
+            onThemeModeChanged = service::updatePopupThemeMode
+        )
         val popup = JBPopupFactory.getInstance()
             .createComponentPopupBuilder(panel, panel)
             .setResizable(false)
             .setMovable(true)
-            .setFocusable(true)
-            .setRequestFocus(true)
+            .setFocusable(requestFocus)
+            .setRequestFocus(requestFocus)
             .setCancelOnClickOutside(true)
             .setCancelOnOtherWindowOpen(true)
             .setLocateWithinScreenBounds(true)
             .setShowBorder(true)
             .createPopup()
+        activePopup = popup
+        closedNotified = false
 
         val listener: (StatusSnapshot) -> Unit = { snapshot -> panel.applySnapshot(snapshot) }
         service.addListener(listener)
@@ -72,8 +89,14 @@ class DeepSeekStatusPopup(
             override fun onClosed(event: LightweightWindowEvent) {
                 service.removeListener(listener)
                 panel.dispose()
+                if (activePopup === popup) activePopup = null
+                if (!closedNotified) {
+                    closedNotified = true
+                    onClosed()
+                }
             }
         })
+        attachHoverTracking(panel)
         panel.onOpenSettings = {
             popup.closeOk(null)
             ApplicationManager.getApplication().invokeLater {
@@ -90,13 +113,50 @@ class DeepSeekStatusPopup(
         } catch (e: Exception) {
             service.removeListener(listener)
             panel.dispose()
+            if (activePopup === popup) activePopup = null
             throw e
         }
     }
+
+    fun close() {
+        activePopup?.closeOk(null)
+    }
+
+    private fun attachHoverTracking(panel: JComponent) {
+        val listener = object : MouseAdapter() {
+            override fun mouseEntered(e: MouseEvent) {
+                onPopupHoverChanged(true)
+            }
+
+            override fun mouseMoved(e: MouseEvent) {
+                onPopupHoverChanged(true)
+            }
+
+            override fun mouseDragged(e: MouseEvent) {
+                onPopupHoverChanged(true)
+            }
+
+            override fun mouseExited(e: MouseEvent) {
+                onPopupHoverChanged(false)
+            }
+        }
+
+        fun install(component: Component) {
+            component.addMouseListener(listener)
+            component.addMouseMotionListener(listener)
+            if (component is Container) {
+                component.components.forEach(::install)
+            }
+        }
+        install(panel)
+    }
 }
 
-private class DeepSeekPopupPanel(
-    private val service: DeepSeekStatusService
+internal class DeepSeekPopupPanel(
+    private val snapshotProvider: () -> StatusSnapshot,
+    private val pricingAt: (Instant) -> PricingSnapshot,
+    private val onRefreshRequested: () -> Unit,
+    private val onThemeModeChanged: (PopupThemeMode) -> Unit = {}
 ) : JPanel(), Disposable {
     var onOpenSettings: (() -> Unit)? = null
 
@@ -104,7 +164,9 @@ private class DeepSeekPopupPanel(
     private val cardSpacing = JBUI.scale(12)
     private val contentWidth = JBUI.scale(440) - outerPadding * 2
 
-    private var snapshot: StatusSnapshot = service.currentSnapshot()
+    private var snapshot: StatusSnapshot = snapshotProvider()
+    private var themeMode: PopupThemeMode = snapshot.settings.popupThemeMode
+    private var palette: StatusPalette = StatusPalette.forMode(themeMode)
     private var now: Instant = Instant.now()
     private var zoneMode: ZoneMode = ZoneMode.LOCAL
     private var timelineSegments: List<TimelineSegment> = emptyList()
@@ -114,10 +176,13 @@ private class DeepSeekPopupPanel(
     private var disposed = false
     private var lastRequestedTransition: Instant? = null
 
-    private val heroCard = HeroCard { service.refreshNow() }
+    private val heroCard = HeroCard { onRefreshRequested() }
     private val timelineCard = TimelineCard { useUtc -> selectZone(useUtc) }
     private val ratesCard = RatesCard()
-    private val footerStrip = FooterStrip { onOpenSettings?.invoke() }
+    private val footerStrip = FooterStrip(
+        onGearClick = { onOpenSettings?.invoke() },
+        onThemeToggle = { toggleThemeMode() }
+    )
 
     private val timer = Timer(1000) { onTick() }.apply {
         isRepeats = true
@@ -125,11 +190,11 @@ private class DeepSeekPopupPanel(
 
     init {
         layout = BoxLayout(this, BoxLayout.Y_AXIS)
-        background = JBUI.CurrentTheme.Popup.BACKGROUND
+        background = palette.background
         isOpaque = true
         isFocusable = true
         border = JBUI.Borders.empty(outerPadding)
-        accessibleContext.accessibleName = "DeepSeek Status"
+        getAccessibleContext()?.accessibleName = "DeepSeek Status"
 
         addCard(heroCard, HERO_HEIGHT)
         add(Box.createVerticalStrut(cardSpacing))
@@ -157,7 +222,30 @@ private class DeepSeekPopupPanel(
         if (disposed) return
         snapshot = newSnapshot
         now = Instant.now()
+        val incomingTheme = newSnapshot.settings.popupThemeMode
+        if (incomingTheme != themeMode) {
+            themeMode = incomingTheme
+            palette = StatusPalette.forMode(themeMode)
+            background = palette.background
+            repaint()
+        }
         refreshCards()
+    }
+
+    private fun toggleThemeMode() {
+        val next = when (themeMode) {
+            PopupThemeMode.DARK -> PopupThemeMode.LIGHT
+            PopupThemeMode.LIGHT -> PopupThemeMode.DARK
+            PopupThemeMode.SYSTEM ->
+                if (palette === StatusPalette.DARK) PopupThemeMode.LIGHT else PopupThemeMode.DARK
+        }
+        themeMode = next
+        palette = StatusPalette.forMode(next)
+        background = palette.background
+        onThemeModeChanged(next)
+        refreshCards()
+        revalidate()
+        repaint()
     }
 
     private fun onTick() {
@@ -166,7 +254,7 @@ private class DeepSeekPopupPanel(
         val nextTransition = snapshot.pricing.nextTransition
         if (!now.isBefore(nextTransition) && lastRequestedTransition != nextTransition) {
             lastRequestedTransition = nextTransition
-            service.requestStateRefresh()
+            onRefreshRequested()
         }
         refreshCards()
     }
@@ -216,7 +304,7 @@ private class DeepSeekPopupPanel(
         val dayFraction = now.atZone(zone).toLocalTime().let {
             (it.toSecondOfDay() + it.nano / 1_000_000_000.0) / 86_400.0
         }
-        heroCard.update(snapshot, now, zone)
+        heroCard.update(snapshot, now, zone, palette)
         timelineCard.update(
             snapshot = snapshot,
             now = now,
@@ -224,10 +312,11 @@ private class DeepSeekPopupPanel(
             zoneMode = zoneMode,
             rows = rows,
             segments = timelineSegments,
-            dayFraction = dayFraction
+            dayFraction = dayFraction,
+            palette = palette
         )
-        ratesCard.update(snapshot, now, zone)
-        footerStrip.update(snapshot, now, zone)
+        ratesCard.update(snapshot, now, zone, palette)
+        footerStrip.update(snapshot, now, zone, palette, themeMode)
     }
 
     private fun computeWindowDefinitions(cycleDate: LocalDate): List<WindowDefinition> {
@@ -242,7 +331,7 @@ private class DeepSeekPopupPanel(
         )
         return specs.map { (start, end, scheduled) ->
             val midpoint = start.plusMillis(Duration.between(start, end).toMillis() / 2)
-            val effective = service.pricingAt(midpoint).period
+            val effective = pricingAt(midpoint).period
             val period = if (effective == RatePeriod.OFF_PEAK) RatePeriod.OFF_PEAK else scheduled
             WindowDefinition(period, start, end)
         }
@@ -279,7 +368,7 @@ private class DeepSeekPopupPanel(
             val end = sorted[i + 1]
             if (!end.isAfter(start)) continue
             val midpoint = start.plusMillis(Duration.between(start, end).toMillis() / 2)
-            val period = service.pricingAt(midpoint).period
+            val period = pricingAt(midpoint).period
             val startFraction = fraction(start)
             val endFraction = fraction(end)
             if (endFraction <= startFraction) continue
@@ -316,6 +405,7 @@ private class HeroCard(
     private var snapshot: StatusSnapshot? = null
     private var now: Instant = Instant.now()
     private var zone: ZoneId = ZoneId.systemDefault()
+    private var palette: StatusPalette = StatusPalette.DARK
     private var hoverRefresh = false
     private var refreshBounds: Rectangle? = null
 
@@ -354,10 +444,11 @@ private class HeroCard(
         addMouseMotionListener(mouseHandler)
     }
 
-    fun update(snapshot: StatusSnapshot, now: Instant, zone: ZoneId) {
+    fun update(snapshot: StatusSnapshot, now: Instant, zone: ZoneId, palette: StatusPalette) {
         this.snapshot = snapshot
         this.now = now
         this.zone = zone
+        this.palette = palette
         repaint()
     }
 
@@ -368,12 +459,12 @@ private class HeroCard(
             StatusPaint.configure(g2)
             val pricing = snap.pricing
             val period = pricing.period
-            val accent = StatusPalette.accent(period)
+            val accent = palette.accent(period)
             StatusPaint.paintCard(
                 g2,
                 width,
                 height,
-                StatusPalette.heroBackground(period),
+                palette.heroBackground(period),
                 accent,
                 JBUI.scale(12)
             )
@@ -413,7 +504,7 @@ private class HeroCard(
                     iconSize + JBUI.scale(4)
                 )
                 if (hoverRefresh) {
-                    g2.color = StatusPaint.withAlpha(StatusPalette.textPrimary, 26)
+                    g2.color = StatusPaint.withAlpha(palette.textPrimary, 26)
                     g2.fill(
                         StatusPaint.roundedShape(
                             refreshBounds!!.x.toFloat(),
@@ -448,10 +539,10 @@ private class HeroCard(
                         top = headerCenterY - balancePillHeight / 2,
                         height = balancePillHeight,
                         font = balanceFont,
-                        foreground = StatusPalette.textPrimary,
-                        background = StatusPalette.pillBackground,
+                        foreground = palette.textPrimary,
+                        background = palette.pillBackground,
                         horizontalPadding = JBUI.scale(9),
-                        border = StatusPaint.withAlpha(StatusPalette.cardBorder, 180)
+                        border = StatusPaint.withAlpha(palette.cardBorder, 180)
                     )
                 }
             } else {
@@ -470,7 +561,7 @@ private class HeroCard(
                 pad,
                 countdownBaseline,
                 countdownFont,
-                StatusPalette.textPrimary
+                palette.textPrimary
             )
             val countdownWidth = countdownMetrics.stringWidth(countdownText)
 
@@ -481,7 +572,7 @@ private class HeroCard(
                 pad + countdownWidth + JBUI.scale(8),
                 countdownBaseline,
                 leftFont,
-                StatusPalette.textSecondary
+                palette.textSecondary
             )
 
             val nextFont = StatusFonts.sans(12)
@@ -498,7 +589,7 @@ private class HeroCard(
                 pad,
                 nextBaseline,
                 nextFont,
-                StatusPalette.textSecondary
+                palette.textSecondary
             )
         } finally {
             g2.dispose()
@@ -512,6 +603,7 @@ private class TimelineCard(
     private var snapshot: StatusSnapshot? = null
     private var now: Instant = Instant.now()
     private var zone: ZoneId = ZoneId.systemDefault()
+    private var palette: StatusPalette = StatusPalette.DARK
     private var zoneMode: ZoneMode = ZoneMode.LOCAL
     private var rows: List<PriceWindowRow> = emptyList()
     private var segments: List<TimelineSegment> = emptyList()
@@ -561,7 +653,8 @@ private class TimelineCard(
         zoneMode: ZoneMode,
         rows: List<PriceWindowRow>,
         segments: List<TimelineSegment>,
-        dayFraction: Double
+        dayFraction: Double,
+        palette: StatusPalette
     ) {
         this.snapshot = snapshot
         this.now = now
@@ -570,6 +663,7 @@ private class TimelineCard(
         this.rows = rows
         this.segments = segments
         this.dayFraction = dayFraction
+        this.palette = palette
         repaint()
     }
 
@@ -582,8 +676,8 @@ private class TimelineCard(
                 g2,
                 width,
                 height,
-                StatusPalette.cardSurface,
-                StatusPalette.cardBorder,
+                palette.cardSurface,
+                palette.cardBorder,
                 JBUI.scale(12)
             )
 
@@ -600,7 +694,7 @@ private class TimelineCard(
                 pad,
                 titleBaseline,
                 titleFont,
-                StatusPalette.textSecondary
+                palette.textSecondary
             )
 
             val toggleHeight = JBUI.scale(22)
@@ -622,7 +716,7 @@ private class TimelineCard(
                 toggleHeight.toFloat(),
                 JBUI.scale(6).toFloat()
             )
-            g2.color = StatusPalette.toggleBackground
+            g2.color = palette.toggleBackground
             g2.fill(toggleShape)
 
             val localRect = Rectangle(toggleX, toggleY, localWidth, toggleHeight)
@@ -631,9 +725,9 @@ private class TimelineCard(
             utcBounds = utcRect
             val selectedRect = if (zoneMode == ZoneMode.LOCAL) localRect else utcRect
             g2.color = if (hoverToggle) {
-                StatusPaint.withAlpha(StatusPalette.toggleSelected, 245)
+                StatusPaint.withAlpha(palette.toggleSelected, 245)
             } else {
-                StatusPalette.toggleSelected
+                palette.toggleSelected
             }
             g2.fill(
                 StatusPaint.roundedShape(
@@ -651,7 +745,7 @@ private class TimelineCard(
                 localRect.x + (localRect.width - toggleMetrics.stringWidth(localText)) / 2,
                 toggleBaseline,
                 toggleFont,
-                if (zoneMode == ZoneMode.LOCAL) StatusPalette.textPrimary else StatusPalette.textSecondary
+                if (zoneMode == ZoneMode.LOCAL) palette.textPrimary else palette.textSecondary
             )
             StatusPaint.drawText(
                 g2,
@@ -659,7 +753,7 @@ private class TimelineCard(
                 utcRect.x + (utcRect.width - toggleMetrics.stringWidth(utcText)) / 2,
                 toggleBaseline,
                 toggleFont,
-                if (zoneMode == ZoneMode.UTC) StatusPalette.textPrimary else StatusPalette.textSecondary
+                if (zoneMode == ZoneMode.UTC) palette.textPrimary else palette.textSecondary
             )
 
             val zoneTop = headerTop + headerHeight + JBUI.scale(4)
@@ -673,7 +767,7 @@ private class TimelineCard(
                 pad,
                 zoneBaseline,
                 zoneFont,
-                StatusPalette.textMuted
+                palette.textMuted
             )
 
             val rowsTop = zoneTop + zoneMetrics.height + JBUI.scale(8)
@@ -689,7 +783,7 @@ private class TimelineCard(
                 val rowBottom = rowTop + rowHeight - JBUI.scale(2)
                 val rowCenterY = (rowTop + rowBottom) / 2
                 if (row.active) {
-                    g2.color = StatusPalette.activeRowBackground(row.period)
+                    g2.color = palette.activeRowBackground(row.period)
                     g2.fill(
                         StatusPaint.roundedShape(
                             innerX.toFloat(),
@@ -699,7 +793,7 @@ private class TimelineCard(
                             JBUI.scale(7).toFloat()
                         )
                     )
-                    g2.color = StatusPaint.withAlpha(StatusPalette.accent(row.period), 90)
+                    g2.color = StatusPaint.withAlpha(palette.accent(row.period), 90)
                     g2.stroke = BasicStroke(1f)
                     g2.draw(
                         StatusPaint.roundedShape(
@@ -713,7 +807,7 @@ private class TimelineCard(
                 }
 
                 val dotRadius = JBUI.scale(3)
-                g2.color = StatusPalette.accent(row.period)
+                g2.color = palette.accent(row.period)
                 g2.fillOval(
                     innerX + JBUI.scale(10) - dotRadius,
                     rowCenterY - dotRadius,
@@ -731,7 +825,7 @@ private class TimelineCard(
                     innerX + JBUI.scale(22),
                     periodBaseline,
                     periodFont,
-                    StatusPalette.textPrimary
+                    palette.textPrimary
                 )
 
                 val rangeFont = StatusFonts.sans(11)
@@ -746,7 +840,7 @@ private class TimelineCard(
                     innerX + JBUI.scale(94),
                     rangeBaseline,
                     rangeFont,
-                    StatusPalette.textSecondary
+                    palette.textSecondary
                 )
 
                 if (row.active) {
@@ -760,7 +854,7 @@ private class TimelineCard(
                         textX,
                         rowCenterY - activeMetrics.height / 2 + activeMetrics.ascent,
                         activeFont,
-                        StatusPalette.accent(row.period)
+                        palette.accent(row.period)
                     )
                 } else {
                     val durationFont = StatusFonts.sans(10)
@@ -774,7 +868,7 @@ private class TimelineCard(
                         textX,
                         rowCenterY - durationMetrics.height / 2 + durationMetrics.ascent,
                         durationFont,
-                        StatusPalette.textMuted
+                        palette.textMuted
                     )
                 }
             }
@@ -790,12 +884,12 @@ private class TimelineCard(
                 barHeight.toFloat(),
                 barHeight.toFloat()
             )
-            g2.color = StatusPalette.timelineTrack
+            g2.color = palette.timelineTrack
             g2.fill(barShape)
             val oldClip = g2.clip
             g2.clip(barShape)
             for (segment in segments) {
-                g2.color = StatusPalette.accent(segment.period)
+                g2.color = palette.accent(segment.period)
                 val x1 = barX + (segment.startFraction.coerceIn(0.0, 1.0) * barWidth).roundToInt()
                 val x2 = barX + (segment.endFraction.coerceIn(0.0, 1.0) * barWidth).roundToInt()
                 g2.fillRect(x1, timelineTop, (x2 - x1).coerceAtLeast(1), barHeight)
@@ -826,7 +920,7 @@ private class TimelineCard(
                     x,
                     labelsTop + labelMetrics.ascent,
                     labelFont,
-                    StatusPalette.textMuted
+                    palette.textMuted
                 )
             }
 
@@ -836,7 +930,7 @@ private class TimelineCard(
             g2.stroke = BasicStroke(JBUI.scale(2).toFloat(), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
             g2.color = StatusPaint.withAlpha(Color.BLACK, 90)
             g2.drawLine(needleX + 1, needleTop, needleX + 1, needleBottom)
-            g2.color = StatusPalette.timelineNeedle
+            g2.color = palette.timelineNeedle
             g2.drawLine(needleX, needleTop, needleX, needleBottom)
         } finally {
             g2.dispose()
@@ -848,15 +942,17 @@ private class RatesCard : JComponent() {
     private var snapshot: StatusSnapshot? = null
     private var now: Instant = Instant.now()
     private var zone: ZoneId = ZoneId.systemDefault()
+    private var palette: StatusPalette = StatusPalette.DARK
 
     init {
         isOpaque = false
     }
 
-    fun update(snapshot: StatusSnapshot, now: Instant, zone: ZoneId) {
+    fun update(snapshot: StatusSnapshot, now: Instant, zone: ZoneId, palette: StatusPalette) {
         this.snapshot = snapshot
         this.now = now
         this.zone = zone
+        this.palette = palette
         repaint()
     }
 
@@ -867,13 +963,13 @@ private class RatesCard : JComponent() {
             StatusPaint.configure(g2)
             val pricing = snap.pricing
             val period = pricing.period
-            val accent = StatusPalette.accent(period)
+            val accent = palette.accent(period)
             StatusPaint.paintCard(
                 g2,
                 width,
                 height,
-                StatusPalette.cardSurface,
-                StatusPalette.cardBorder,
+                palette.cardSurface,
+                palette.cardBorder,
                 JBUI.scale(12)
             )
 
@@ -906,7 +1002,7 @@ private class RatesCard : JComponent() {
                 innerX + innerWidth - unitMetrics.stringWidth(unitText),
                 headerCenterY - unitMetrics.height / 2 + unitMetrics.ascent,
                 unitFont,
-                StatusPalette.textMuted
+                palette.textMuted
             )
 
             var y = pad + headerMetrics.height + JBUI.scale(10)
@@ -941,7 +1037,7 @@ private class RatesCard : JComponent() {
                     columnX,
                     titleBaseline,
                     titleFont,
-                    StatusPalette.textPrimary
+                    palette.textPrimary
                 )
                 StatusPaint.drawText(
                     g2,
@@ -949,7 +1045,7 @@ private class RatesCard : JComponent() {
                     columnX,
                     y + titleFontMetrics.height + subtitleFontMetrics.ascent,
                     subtitleFont,
-                    StatusPalette.textMuted
+                    palette.textMuted
                 )
             }
             y += titleFontMetrics.height + subtitleFontMetrics.height + JBUI.scale(6)
@@ -974,7 +1070,7 @@ private class RatesCard : JComponent() {
                         subX,
                         labelBaseline,
                         labelFont,
-                        StatusPalette.textMuted
+                        palette.textMuted
                     )
                     StatusPaint.drawText(
                         g2,
@@ -982,7 +1078,7 @@ private class RatesCard : JComponent() {
                         subX,
                         valueBaseline,
                         valueFont,
-                        StatusPalette.textPrimary
+                        palette.textPrimary
                     )
                 }
             }
@@ -990,11 +1086,11 @@ private class RatesCard : JComponent() {
             val dividerX = innerX + columnWidth + modelGap / 2
             val dividerTop = modelHeaderTop
             val dividerBottom = y + labelFontMetrics.height + JBUI.scale(2) + valueFontMetrics.height
-            g2.color = StatusPalette.divider
+            g2.color = palette.divider
             g2.fillRect(dividerX, dividerTop, 1, dividerBottom - dividerTop)
 
             y = dividerBottom + JBUI.scale(8)
-            g2.color = StatusPalette.divider
+            g2.color = palette.divider
             g2.fillRect(innerX, y, innerWidth, JBUI.scale(1))
             y += JBUI.scale(1) + JBUI.scale(8)
 
@@ -1006,7 +1102,7 @@ private class RatesCard : JComponent() {
                 innerX,
                 y + upcomingLabelMetrics.ascent,
                 upcomingLabelFont,
-                StatusPalette.textSecondary
+                palette.textSecondary
             )
             y += upcomingLabelMetrics.height + JBUI.scale(3)
 
@@ -1028,7 +1124,7 @@ private class RatesCard : JComponent() {
                         subX,
                         upcomingBaseline,
                         upcomingValueFont,
-                        StatusPalette.textSecondary
+                        palette.textSecondary
                     )
                 }
             }
@@ -1039,27 +1135,37 @@ private class RatesCard : JComponent() {
 }
 
 private class FooterStrip(
-    private val onGearClick: () -> Unit
+    private val onGearClick: () -> Unit,
+    private val onThemeToggle: () -> Unit
 ) : JComponent() {
     private var snapshot: StatusSnapshot? = null
     private var now: Instant = Instant.now()
     private var zone: ZoneId = ZoneId.systemDefault()
+    private var palette: StatusPalette = StatusPalette.DARK
+    private var themeMode: PopupThemeMode = PopupThemeMode.DARK
     private var hoverGear = false
+    private var hoverTheme = false
     private var gearBounds: Rectangle? = null
+    private var themeBounds: Rectangle? = null
 
     init {
         isOpaque = false
         val mouseHandler = object : MouseAdapter() {
             override fun mouseClicked(e: MouseEvent) {
-                if (SwingUtilities.isLeftMouseButton(e) && gearBounds?.contains(e.point) == true) {
-                    onGearClick()
+                if (!SwingUtilities.isLeftMouseButton(e)) return
+                when {
+                    themeBounds?.contains(e.point) == true -> onThemeToggle()
+                    gearBounds?.contains(e.point) == true -> onGearClick()
                 }
             }
 
             override fun mouseMoved(e: MouseEvent) {
-                val hover = gearBounds?.contains(e.point) == true
-                if (hover != hoverGear) {
-                    hoverGear = hover
+                val overTheme = themeBounds?.contains(e.point) == true
+                val overGear = gearBounds?.contains(e.point) == true
+                if (overTheme != hoverTheme || overGear != hoverGear) {
+                    hoverTheme = overTheme
+                    hoverGear = overGear
+                    val hover = overTheme || overGear
                     cursor = Cursor.getPredefinedCursor(
                         if (hover) Cursor.HAND_CURSOR else Cursor.DEFAULT_CURSOR
                     )
@@ -1068,8 +1174,9 @@ private class FooterStrip(
             }
 
             override fun mouseExited(e: MouseEvent) {
-                if (hoverGear) {
+                if (hoverGear || hoverTheme) {
                     hoverGear = false
+                    hoverTheme = false
                     cursor = Cursor.getPredefinedCursor(Cursor.DEFAULT_CURSOR)
                     repaint()
                 }
@@ -1079,10 +1186,18 @@ private class FooterStrip(
         addMouseMotionListener(mouseHandler)
     }
 
-    fun update(snapshot: StatusSnapshot, now: Instant, zone: ZoneId) {
+    fun update(
+        snapshot: StatusSnapshot,
+        now: Instant,
+        zone: ZoneId,
+        palette: StatusPalette,
+        themeMode: PopupThemeMode
+    ) {
         this.snapshot = snapshot
         this.now = now
         this.zone = zone
+        this.palette = palette
+        this.themeMode = themeMode
         repaint()
     }
 
@@ -1110,16 +1225,18 @@ private class FooterStrip(
                 JBUI.scale(4),
                 baseline,
                 font,
-                StatusPalette.textMuted
+                palette.textMuted
             )
 
             val icon = AllIcons.General.GearPlain
             val iconBox = JBUI.scale(20)
             val gearX = width - JBUI.scale(4) - iconBox
             val gearY = centerY - iconBox / 2
+            val themeX = gearX - iconBox - JBUI.scale(2)
             gearBounds = Rectangle(gearX, gearY, iconBox, iconBox)
+            themeBounds = Rectangle(themeX, gearY, iconBox, iconBox)
             if (hoverGear) {
-                g2.color = StatusPaint.withAlpha(StatusPalette.textPrimary, 26)
+                g2.color = StatusPaint.withAlpha(palette.textPrimary, 26)
                 g2.fill(
                     StatusPaint.roundedShape(
                         gearX.toFloat(),
@@ -1135,6 +1252,35 @@ private class FooterStrip(
                 g2,
                 gearX + (iconBox - icon.iconWidth) / 2,
                 gearY + (iconBox - icon.iconHeight) / 2
+            )
+
+            if (hoverTheme) {
+                g2.color = StatusPaint.withAlpha(palette.textPrimary, 26)
+                g2.fill(
+                    StatusPaint.roundedShape(
+                        themeX.toFloat(),
+                        gearY.toFloat(),
+                        iconBox.toFloat(),
+                        iconBox.toFloat(),
+                        JBUI.scale(6).toFloat()
+                    )
+                )
+            }
+            val darkActive = themeMode == PopupThemeMode.DARK ||
+                (themeMode == PopupThemeMode.SYSTEM && palette === StatusPalette.DARK)
+            val glyph = if (darkActive) "☀" else "🌙"
+            val glyphFont = StatusFonts.sans(12)
+            g2.font = glyphFont
+            val glyphMetrics = g2.fontMetrics
+            val glyphX = themeX + (iconBox - glyphMetrics.stringWidth(glyph)) / 2
+            val glyphBaseline = centerY - glyphMetrics.height / 2 + glyphMetrics.ascent
+            StatusPaint.drawText(
+                g2,
+                glyph,
+                glyphX,
+                glyphBaseline,
+                glyphFont,
+                if (hoverTheme) palette.textPrimary else palette.textSecondary
             )
         } finally {
             g2.dispose()
